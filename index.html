@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#2f6f5e" />
+<title>Kotoba · 日语小步</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23e4573d%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2740%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27sans-serif%27%3E%E3%81%82%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ================= 登录 / 注册 ================= -->
+  <section class="screen auth-screen" id="screen-auth">
+    <div class="auth-art">
+      <div class="auth-brand">
+        <span class="brand-mark">あ</span>
+        <div class="brand-text"><strong>Kotoba</strong><span>日语小步</span></div>
+      </div>
+      <h1>每天三分钟，<br />把日语学成习惯。</h1>
+      <p class="auth-lead">30 节短课 · 随堂测试 · 单元小测 · 单词卡 · 场景化复习</p>
+
+      <div class="art-stage" aria-hidden="true">
+        <span class="kana-tile t1">あ</span>
+        <span class="kana-tile t2">い</span>
+        <span class="kana-tile t3">う</span>
+        <span class="kana-tile t4">え</span>
+        <span class="kana-tile t5">お</span>
+        <div class="art-card">
+          <span class="art-card-tag">FLIP CARD</span>
+          <strong>ありがとう</strong>
+          <span>arigatō · 谢谢</span>
+        </div>
+      </div>
+
+      <p class="auth-foot">账户与学习进度保存在 Supabase 云端；本机只缓存登录状态。</p>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-tabs" role="tablist">
+          <button class="auth-tab active" data-auth-tab="login" role="tab">登录</button>
+          <button class="auth-tab" data-auth-tab="register" role="tab">注册</button>
+        </div>
+        <p class="cloud-status" id="cloud-status" role="status"></p>
+
+        <div class="connect-box" id="connect-box" hidden>
+          <div class="connect-head"><strong>连接 Supabase</strong><span class="connect-tag">只填一次</span></div>
+          <p class="connect-help">Supabase → Project Settings → API：复制 Project URL 与 publishable key（旧界面叫 anon / public）。这里只能放公开钥匙，绝不要填 service_role 或 secret key。</p>
+          <label class="field"><span>Project URL</span>
+            <input type="url" id="connect-url" placeholder="https://xxxx.supabase.co" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="field"><span>publishable / anon key</span>
+            <input type="text" id="connect-key" placeholder="eyJhbGciOi… 或 sb_publishable_…" autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="form-error" id="connect-error" role="alert"></p>
+          <button class="btn soft block" id="connect-btn" type="button">连接并测试</button>
+        </div>
+
+        <form id="form-login" class="auth-form" novalidate>
+          <h2>欢迎回来</h2>
+          <p class="muted">继续上次的课程进度。</p>
+          <label class="field"><span>邮箱</span>
+            <input type="email" id="login-username" autocomplete="email" placeholder="you@example.com" />
+          </label>
+          <label class="field"><span>密码</span>
+            <input type="password" id="login-password" autocomplete="current-password" placeholder="输入密码" />
+          </label>
+          <label class="check"><input type="checkbox" id="login-keep" checked /><span>一直保持登录</span></label>
+          <p class="form-error" id="login-error" role="alert"></p>
+          <button type="submit" class="btn primary block">登录</button>
+        </form>
+
+        <form id="form-register" class="auth-form" hidden novalidate>
+          <h2>创建账户</h2>
+          <p class="muted">邮箱用来登录，昵称显示在页面上。进度保存到云端。</p>
+          <label class="field"><span>邮箱</span>
+            <input type="email" id="reg-email" autocomplete="email" placeholder="you@example.com" />
+          </label>
+          <label class="field"><span>昵称</span>
+            <input type="text" id="reg-username" autocomplete="nickname" placeholder="2–16 个字符" />
+          </label>
+          <label class="field"><span>密码</span>
+            <input type="password" id="reg-password" autocomplete="new-password" placeholder="至少 8 位" />
+          </label>
+          <label class="field"><span>确认密码</span>
+            <input type="password" id="reg-confirm" autocomplete="new-password" placeholder="再输入一次" />
+          </label>
+          <label class="check"><input type="checkbox" id="reg-keep" checked /><span>一直保持登录</span></label>
+          <p class="form-error" id="reg-error" role="alert"></p>
+          <button type="submit" class="btn primary block">注册并开始</button>
+        </form>
+
+        <p class="fineprint">账号由 Supabase Auth 管理；请使用能收信的邮箱。学习记录写入 Supabase 的 user_progress 表。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 新手引导 ================= -->
+  <section class="screen onboarding" id="screen-onboarding" hidden>
+    <header class="ob-top">
+      <div class="sidebar-brand">
+        <span class="brand-mark">あ</span>
+        <div class="brand-text"><strong>Kotoba</strong><span>日语小步</span></div>
+      </div>
+      <button class="btn ghost small" id="ob-exit">退出登录</button>
+    </header>
+    <div class="ob-progress"><span id="ob-progress-fill"></span></div>
+
+    <div class="ob-body">
+      <div class="ob-step" id="ob-step-1">
+        <p class="eyebrow">第 1 步 · 场景</p>
+        <h1>你主要想在什么场景用日语？</h1>
+        <p class="muted">场景词汇和例句会被编进 30 节课，练习也会围绕它展开。</p>
+        <div class="scenario-grid" id="scenario-grid"></div>
+      </div>
+
+      <div class="ob-step" id="ob-step-2" hidden>
+        <p class="eyebrow">第 2 步 · 基础</p>
+        <h1>你现在的日语水平？</h1>
+        <p class="muted">难度只影响提示和练习形式，30 节课的结构不变。</p>
+        <div class="level-list" id="level-list"></div>
+        <button class="btn ghost" data-ob-back="1">← 返回上一步</button>
+      </div>
+
+      <div class="ob-step" id="ob-step-3" hidden>
+        <p class="eyebrow">第 3 步 · 计划</p>
+        <h1>为你生成的 30 节学习计划</h1>
+        <p class="muted" id="plan-sub"></p>
+        <div class="plan-summary" id="plan-summary"></div>
+        <div class="ob-cta">
+          <button class="btn ghost" data-ob-back="2">返回修改</button>
+          <button class="btn primary big" id="btn-start-plan">开始第 1 课</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 应用主体 ================= -->
+  <section class="screen app-screen" id="screen-app" hidden>
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark">あ</span>
+        <div class="brand-text"><strong>Kotoba</strong><span>日语小步</span></div>
+      </div>
+
+      <nav class="side-nav" aria-label="主导航">
+        <button class="nav-item active" data-view="learn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M6 10v5.5c0 2 2.7 3.5 6 3.5s6-1.5 6-3.5V10"/><path d="M21 8v6"/></svg>
+          <span>学习路径</span>
+        </button>
+        <button class="nav-item" data-view="cards">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="15" rx="2.5"/><path d="M8 3h10a2 2 0 0 1 2 2v13"/><path d="M7 11h5M7 15h5"/></svg>
+          <span>单词卡</span>
+        </button>
+        <button class="nav-item" data-view="review">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v5h-5"/><path d="M12 8v4l3 2"/></svg>
+          <span>复习</span>
+        </button>
+        <button class="nav-item" data-view="profile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c.7-3.7 3.7-5.5 7.5-5.5s6.8 1.8 7.5 5.5"/></svg>
+          <span>个人中心</span>
+        </button>
+      </nav>
+
+      <div class="side-streak" id="side-streak"></div>
+      <div class="side-user" id="side-user"></div>
+    </aside>
+
+    <main class="main">
+      <header class="mobile-top">
+        <div class="sidebar-brand">
+          <span class="brand-mark">あ</span>
+          <strong>Kotoba</strong>
+        </div>
+        <div class="mobile-xp" id="mobile-xp"></div>
+      </header>
+
+      <!-- 学习路径 -->
+      <div class="view active" id="view-learn">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">学习路径</p>
+            <h1 id="learn-title">你好</h1>
+            <p class="muted" id="learn-sub"></p>
+          </div>
+          <div class="head-chips" id="learn-chips"></div>
+        </div>
+        <div id="resume-banner"></div>
+        <div class="path" id="path"></div>
+      </div>
+
+      <!-- 单词卡 -->
+      <div class="view" id="view-cards">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">单词卡</p>
+            <h1>翻卡复习</h1>
+            <p class="muted">学过的单词都会自动收进这里。</p>
+          </div>
+          <div class="head-chips" id="cards-chips"></div>
+        </div>
+        <div class="cards-toolbar">
+          <label class="select"><span>单元</span><select id="cards-unit"></select></label>
+          <label class="check inline"><input type="checkbox" id="cards-unmastered" /><span>只看未掌握</span></label>
+        </div>
+        <div class="flashcard-area">
+          <div class="flashcard" id="flashcard" role="button" tabindex="0" aria-label="翻转卡片">
+            <div class="flashcard-inner">
+              <div class="face front">
+                <span class="face-tag" id="card-tag">第 1 课</span>
+                <span class="face-jp" id="card-jp">ありがとう</span>
+                <span class="face-hint">点击卡片 / 空格翻面</span>
+              </div>
+              <div class="face back">
+                <span class="face-kana" id="card-kana"></span>
+                <span class="face-romaji" id="card-romaji"></span>
+                <span class="face-zh" id="card-zh"></span>
+                <span class="face-note" id="card-note"></span>
+              </div>
+            </div>
+          </div>
+          <div class="card-controls">
+            <button class="btn ghost" id="card-prev">← 上一张</button>
+            <button class="btn ghost" id="card-speak">🔊 发音</button>
+            <button class="btn ghost" id="card-next">下一张 →</button>
+          </div>
+          <div class="card-actions">
+            <button class="btn soft" id="card-master">标记已掌握</button>
+            <button class="btn soft" id="card-weak">加入复习</button>
+          </div>
+          <p class="card-progress" id="card-progress"></p>
+        </div>
+      </div>
+
+      <!-- 复习 -->
+      <div class="view" id="view-review">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">复习</p>
+            <h1>把薄弱的地方补上</h1>
+            <p class="muted" id="review-sub"></p>
+          </div>
+          <div class="head-chips" id="review-chips"></div>
+        </div>
+        <div id="review-body"></div>
+      </div>
+
+      <!-- 个人中心 -->
+      <div class="view" id="view-profile">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">个人中心</p>
+            <h1>我的学习</h1>
+            <p class="muted">所有数据都属于当前账户，保存在本机。</p>
+          </div>
+        </div>
+        <div id="profile-body"></div>
+      </div>
+    </main>
+
+    <nav class="bottom-nav" aria-label="底部导航">
+      <button class="nav-item active" data-view="learn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M6 10v5.5c0 2 2.7 3.5 6 3.5s6-1.5 6-3.5V10"/></svg>
+        <span>学习</span>
+      </button>
+      <button class="nav-item" data-view="cards">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="15" rx="2.5"/><path d="M8 3h10a2 2 0 0 1 2 2v13"/></svg>
+        <span>单词</span>
+      </button>
+      <button class="nav-item" data-view="review">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v5h-5"/></svg>
+        <span>复习</span>
+      </button>
+      <button class="nav-item" data-view="profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c.7-3.7 3.7-5.5 7.5-5.5s6.8 1.8 7.5 5.5"/></svg>
+        <span>我的</span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- ================= 上课 / 测试 ================= -->
+  <section class="overlay session" id="overlay-session" hidden>
+    <div class="session-shell">
+      <header class="session-head">
+        <button class="icon-btn" id="btn-exit" aria-label="暂停并退出">✕</button>
+        <div class="progress" aria-hidden="true"><span id="session-progress"></span></div>
+        <span class="session-meta" id="session-meta"></span>
+      </header>
+      <div class="session-main" id="session-body"></div>
+      <footer class="session-foot">
+        <div class="feedback" id="feedback" hidden>
+          <div class="feedback-text">
+            <strong id="fb-title"></strong>
+            <span id="fb-detail"></span>
+          </div>
+          <button class="btn" id="btn-continue">继续</button>
+        </div>
+        <div class="foot-row" id="foot-row">
+          <button class="btn ghost" id="btn-pause">暂停</button>
+          <button class="btn primary" id="btn-check" disabled>检查</button>
+        </div>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ================= 结果 ================= -->
+  <section class="overlay result" id="overlay-result" hidden>
+    <div class="result-card">
+      <div class="result-icon" id="result-icon">🎉</div>
+      <h2 id="result-title"></h2>
+      <p class="result-sub" id="result-sub"></p>
+      <div class="result-stats" id="result-stats"></div>
+      <div class="result-extra" id="result-extra"></div>
+      <button class="btn primary block" id="result-primary">继续</button>
+      <button class="btn ghost block" id="result-secondary" hidden>返回</button>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="confetti-layer" id="confetti" aria-hidden="true"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
