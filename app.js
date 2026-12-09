@@ -14,8 +14,8 @@
  * 只能填 publishable / anon key，绝不能填 service_role 或 secret key。
  * 学习数据（档案、课程进度、单词、暂停位置）全部只写 user_progress 表。
  * ==========================================================================*/
-const SUPABASE_URL_DEFAULT = "";
-const SUPABASE_ANON_KEY_DEFAULT = "";
+const SUPABASE_URL_DEFAULT = "https://hhkshlzugznxsvqstekc.supabase.co";
+const SUPABASE_ANON_KEY_DEFAULT = "sb_publishable_-WlWSNBPbSAtPUQ7sMZwRA_8PwAuGBs";
 
 const SUPA_CONFIG_KEY = 'kotoba_supabase_config';
 
@@ -1689,8 +1689,8 @@ function showAuth() {
       const cfg = readSupaConfig();
       const urlInput = $('#connect-url');
       const keyInput = $('#connect-key');
-      if (urlInput && !urlInput.value) urlInput.value = cfg.url || SUPABASE_URL || '';
-      if (keyInput && !keyInput.value) keyInput.value = cfg.key || SUPABASE_ANON_KEY || '';
+      if (urlInput && !urlInput.value) urlInput.value = cfg.url || SUPABASE_URL_DEFAULT || '';
+      if (keyInput && !keyInput.value) keyInput.value = cfg.key || SUPABASE_ANON_KEY_DEFAULT || '';
     }
   }
 
