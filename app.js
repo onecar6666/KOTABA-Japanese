@@ -12,7 +12,7 @@
  *   1) 直接填下面两个常量（Supabase → Project Settings → API）；
  *   2) 留空，在登录页的「连接 Supabase」面板里粘贴，存在浏览器里当站点设置。
  * 只能填 publishable / anon key，绝不能填 service_role 或 secret key。
- * 学习数据（档案、课程进度、单词、暂停位置）全部只写 user_progress 表。
+ * 学习数据（档案、课程进度、单词）只写 user_progress 表；未学完的分课进度只留在内存里。
  * ==========================================================================*/
 const SUPABASE_URL_DEFAULT = "https://hhkshlzugznxsvqstekc.supabase.co";
 const SUPABASE_ANON_KEY_DEFAULT = "sb_publishable_-WlWSNBPbSAtPUQ7sMZwRA_8PwAuGBs";
@@ -1273,6 +1273,8 @@ const SESSION_KEY = 'kotoba_session_v1';    // 旧版本地登录标记，仅用
 
 let user = null;
 let activeSession = null;
+/* 分课进度只存在内存里：同一页面里可以来回切课续学，刷新或关闭就清空。 */
+let sessionMemos = {};
 let currentView = 'learn';
 let ob = { step: 1, scenario: null, level: null };
 let cards = { list: [], index: 0, flipped: false, unit: 'all', unmastered: false };
@@ -1362,7 +1364,7 @@ function buildCloudRow(u) {
     final_test: u.finalTest || null,
     reviews: u.reviews || { count: 0, lastAt: null },
     words: u.words || {},
-    active_session: u.activeSession || null
+    active_session: null
   };
 }
 
@@ -1385,7 +1387,7 @@ function hydrateUser(authUser, row) {
     finalTest: row.final_test || null,
     reviews: row.reviews || { count: 0, lastAt: null },
     words: row.words || {},
-    activeSession: row.active_session || null
+    activeSession: null
   };
 }
 
@@ -1576,9 +1578,9 @@ function setCloudStatus(text, isError = false) {
 
 function authErrorMessage(error) {
   const msg = String((error && error.message) || error || '');
-  if (/Invalid login credentials/i.test(msg)) return '邮箱或密码不正确';
+  if (/Invalid login credentials/i.test(msg)) return '昵称或密码不正确（早期用邮箱注册的账号可以直接填邮箱）';
   if (/Email not confirmed/i.test(msg)) return '请先打开邮箱里的验证链接，再回来登录';
-  if (/User already registered/i.test(msg)) return '这个邮箱已经注册过了，请直接登录';
+  if (/User already registered/i.test(msg)) return '这个昵称已经被占用了，换一个吧';
   if (/Password should be at least/i.test(msg)) return '密码至少 8 位';
   if (/Database error saving new user|duplicate key|23505/i.test(msg)) return '这个昵称已经被使用了，换一个吧';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return '网络连不上 Supabase，检查网络与 Project URL';
@@ -1644,7 +1646,6 @@ function resetSignedInState() {
 }
 
 async function logout(clearLoginName = false) {
-  if (activeSession && user) user.activeSession = activeSession;
   if (user) await saveCloudNow();
   user = null;
   activeSession = null;
@@ -1708,6 +1709,24 @@ function showAuth() {
 /* ==========================================================================
  * 10. 登录 / 注册 / 云端档案
  * ==========================================================================*/
+/* 昵称就是账号：Supabase Auth 要邮箱，这里把昵称哈希成一个固定的内部地址。
+   同一个昵称永远得到同一个地址，所以注册和登录都对得上，也不会暴露真实邮箱。 */
+function nicknameToEmail(nickname) {
+  const s = String(nickname || '').trim().toLowerCase();
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = ((h1 ^ c) * 0x01000193) >>> 0;
+    h2 = (((h2 + c) * 0x85ebca6b) >>> 0 ^ (((h2 + c) * 0x85ebca6b) >>> 0) >>> 13) >>> 0;
+  }
+  const hex = (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 16);
+  return 'u_' + hex + '@kotoba.local';
+}
+
+function isEmailLike(v) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+}
+
 function bindAuth() {
   $$('.auth-tab').forEach(btn => {
     btn.addEventListener('click', () => setAuthTab(btn.dataset.authTab));
@@ -1743,13 +1762,18 @@ function bindAuth() {
   const loginForm = $('#form-login');
   loginForm.addEventListener('submit', async e => {
     e.preventDefault();
-    const email = $('#login-username').value.trim();
+    const who = $('#login-username').value.trim();
     const pass = $('#login-password').value;
     const err = $('#login-error');
     const keep = $('#login-keep').checked;
     if (!sb) { err.textContent = '尚未连接 Supabase：在登录卡下方的「连接 Supabase」里粘贴 URL 与 anon key'; return; }
-    if (!email || !pass) { err.textContent = '请输入邮箱和密码'; return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = '请输入有效的邮箱地址'; return; }
+    if (!who || !pass) { err.textContent = '请输入昵称和密码'; return; }
+    if (isEmailLike(who)) {
+      var email = who;                       // 兼容早期用邮箱注册的账号
+    } else {
+      if (who.length < 2 || who.length > 16) { err.textContent = '昵称需要 2–16 个字符'; return; }
+      var email = nicknameToEmail(who);
+    }
 
     localStorage.setItem(KEEP_LOGIN_KEY, keep ? '1' : '0');
     const submit = loginForm.querySelector('button[type="submit"]');
@@ -1770,14 +1794,13 @@ function bindAuth() {
   const regForm = $('#form-register');
   regForm.addEventListener('submit', async e => {
     e.preventDefault();
-    const email = $('#reg-email').value.trim();
     const name = $('#reg-username').value.trim();
     const pass = $('#reg-password').value;
     const confirm = $('#reg-confirm').value;
     const err = $('#reg-error');
     const keep = $('#reg-keep').checked;
     if (!sb) { err.textContent = '尚未连接 Supabase：在登录卡下方的「连接 Supabase」里粘贴 URL 与 anon key'; return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = '请输入有效的邮箱地址'; return; }
+    if (isEmailLike(name)) { err.textContent = '昵称不要写成邮箱，用 2–16 个字符的名字'; return; }
     if (name.length < 2 || name.length > 16) { err.textContent = '昵称需要 2–16 个字符'; return; }
     if (/\s/.test(name)) { err.textContent = '昵称不能包含空格'; return; }
     if (pass.length < 8) { err.textContent = '密码至少 8 位'; return; }
@@ -1795,6 +1818,7 @@ function bindAuth() {
         return;
       }
       err.textContent = '';
+      const email = nicknameToEmail(name);
       const { data, error } = await sb.auth.signUp({
         email,
         password: pass,
@@ -1804,7 +1828,7 @@ function bindAuth() {
       if (!data.session || !data.user) {
         err.textContent = '注册已提交。请打开邮箱完成验证，然后回到这里登录。';
         setAuthTab('login');
-        $('#login-username').value = email;
+        $('#login-username').value = name;
         return;
       }
       await enterWithSession(data.user);
@@ -1986,7 +2010,7 @@ function renderLearn() {
     <span class="chip green"><b>${user.stats.xp}</b> XP</span>
     <span class="chip"><b>${words}</b> 个单词</span>`;
 
-  const resume = user.activeSession;
+  const resume = pendingMemo();
   if (resume) {
     $('#resume-banner').innerHTML = `
       <div class="resume-banner">
@@ -2070,6 +2094,15 @@ function renderLearn() {
  * 13. 导航
  * ==========================================================================*/
 function showView(view) {
+  // 切视图时收掉学习/结果浮层：未完成的课会留在内存 memo 里，可以接着学
+  if (typeof activeSession !== 'undefined' && activeSession) {
+    rememberSession(activeSession);
+    activeSession = null;
+  }
+  const so = $('#overlay-session'), ro = $('#overlay-result');
+  if (so) so.hidden = true;
+  if (ro) ro.hidden = true;
+  document.body.style.overflow = '';
   currentView = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   $$('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -2130,27 +2163,49 @@ function bindApp() {
  * ==========================================================================*/
 function beginSession(session) {
   activeSession = session;
-  user.activeSession = session;
-  saveDB();
   $('#overlay-session').hidden = false;
   $('#overlay-result').hidden = true;
   document.body.style.overflow = 'hidden';
   renderSession();
 }
 
+/* 分课进度只写内存：整节课学完（finishSession）才会同步到云端。 */
 function saveSession() {
-  if (activeSession) {
-    user.activeSession = activeSession;
-    saveDB();
-  }
+  rememberSession(activeSession);
+}
+
+function rememberSession(s) {
+  if (!s || !s.key) return;
+  sessionMemos[s.key] = Object.assign({}, s, { current: null, updatedAt: Date.now() });
+}
+
+function forgetSession(s) {
+  if (s && s.key) delete sessionMemos[s.key];
+}
+
+function latestMemo() {
+  const list = Object.values(sessionMemos);
+  if (!list.length) return null;
+  return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+}
+
+/* 学习路径上的「继续」条：取本次页面里最近停下的那一课。 */
+function pendingMemo() {
+  const memo = latestMemo();
+  if (!memo) return null;
+  if (memo.mode === 'lesson' && !lessonUnlocked(memo.lessonId)) return null;
+  return memo;
 }
 
 function startLesson(id) {
   const lesson = getLesson(id);
   if (!lesson) return;
+  const key = 'lesson:' + id;
+  if (sessionMemos[key]) { const memo = sessionMemos[key]; memo.current = null; beginSession(memo); return; }
   const cfg = LEVELS[user.profile.level] || LEVELS.zero;
   const items = buildLessonItems(lesson, cfg);
   beginSession({
+    key,
     mode: 'lesson',
     lessonId: id,
     title: `第 ${id} 课 · ${lesson.title}`,
@@ -2163,9 +2218,12 @@ function startLesson(id) {
 function startQuizRetry(id) {
   const lesson = getLesson(id);
   if (!lesson) return;
+  const key = 'quiz:' + id;
+  if (sessionMemos[key]) { const memo = sessionMemos[key]; memo.current = null; beginSession(memo); return; }
   const cfg = LEVELS[user.profile.level] || LEVELS.zero;
   const items = buildQuiz(lesson, cfg, cfg.quiz);
   beginSession({
+    key,
     mode: 'quizRetry',
     lessonId: id,
     title: `第 ${id} 课 · 随堂测试`,
@@ -2176,9 +2234,12 @@ function startQuizRetry(id) {
 }
 
 function startUnitTest(ui) {
+  const key = 'unit:' + ui;
+  if (sessionMemos[key]) { const memo = sessionMemos[key]; memo.current = null; beginSession(memo); return; }
   const cfg = LEVELS[user.profile.level] || LEVELS.zero;
   const items = buildUnitTest(ui, cfg);
   beginSession({
+    key,
     mode: 'unitTest',
     unitIndex: ui,
     title: `第 ${ui + 1} 单元小测`,
@@ -2189,8 +2250,11 @@ function startUnitTest(ui) {
 }
 
 function startRemedial(ui) {
+  const key = 'remedial:' + ui;
+  if (sessionMemos[key]) { const memo = sessionMemos[key]; memo.current = null; beginSession(memo); return; }
   const items = buildRemedialItems(ui);
   beginSession({
+    key,
     mode: 'remedial',
     unitIndex: ui,
     title: `第 ${ui + 1} 单元 · 复习小课`,
@@ -2201,9 +2265,11 @@ function startRemedial(ui) {
 }
 
 function startFinalTest() {
+  if (sessionMemos.final) { const memo = sessionMemos.final; memo.current = null; beginSession(memo); return; }
   const cfg = LEVELS[user.profile.level] || LEVELS.zero;
   const items = buildMixedTest(30, 15, cfg, null, 'final');
   beginSession({
+    key: 'final',
     mode: 'finalTest',
     title: '大测试 · 30 节课综合',
     items, index: 0, correct: 0, wrong: [],
@@ -2214,9 +2280,11 @@ function startFinalTest() {
 
 function startReview() {
   if (!(user.finalTest && user.finalTest.done)) { toast('先完成大测试'); return; }
+  if (sessionMemos.review) { const memo = sessionMemos.review; memo.current = null; beginSession(memo); return; }
   const items = buildReviewItems();
   if (items.length < 3) { toast('还没有足够的单词，先去上几节课'); return; }
   beginSession({
+    key: 'review',
     mode: 'review',
     title: '总复习 · 薄弱单词',
     items, index: 0, correct: 0, wrong: [],
@@ -2258,8 +2326,8 @@ function renderSession() {
     body.innerHTML = `
       <div class="teach">
         <span class="teach-tag">${w.scenario ? '场景词' : '新单词'}</span>
-        <div class="teach-jp">${esc(w.jp)}</div>
-        <div class="teach-kana">${esc(w.kana)}${cfg.romaji && w.romaji ? ' · ' + esc(w.romaji) : ''}</div>
+        <div class="teach-jp" data-jp>${esc(w.jp)}</div>
+        <div class="teach-kana" data-jp>${esc(w.kana)}${cfg.romaji && w.romaji ? ' · ' + esc(w.romaji) : ''}</div>
         <div class="teach-zh">${esc(w.zh)}</div>
         <button type="button" class="speak-btn" data-speak="${esc(w.jp)}">🔊 听发音</button>
         <p class="teach-note">记住它，等会儿会考到。</p>
@@ -2272,7 +2340,7 @@ function renderSession() {
     body.innerHTML = `
       <div class="teach">
         <span class="teach-tag">句型复习</span>
-        <div class="sentence-jp" style="font-size:clamp(20px,4vw,26px)">${esc(sn.jp)}</div>
+        <div class="sentence-jp" data-jp style="font-size:clamp(20px,4vw,26px)">${esc(sn.jp)}</div>
         <div class="sentence-zh">${esc(sn.zh)}</div>
         <button type="button" class="speak-btn" style="margin-top:14px" data-speak="${esc(sn.jp)}">🔊 听发音</button>
       </div>`;
@@ -2282,14 +2350,14 @@ function renderSession() {
   if (item.type === 'order') {
     const cur = s.current;
     const builtHtml = cur.built.length
-      ? cur.built.map((bankIdx, pos) => `<button type="button" class="token placed" data-token-built="${pos}">${esc(item.bank[bankIdx])}</button>`).join('')
+      ? cur.built.map((bankIdx, pos) => `<button type="button" class="token placed" data-jp data-token-built="${pos}">${esc(item.bank[bankIdx])}</button>`).join('')
       : '<span class="placeholder">点选下方词语，按顺序组成句子</span>';
     body.innerHTML = `
       ${phaseTag(item.phase)}
       <p class="prompt">${esc(item.prompt)}<small>${esc(item.sentence.zh)}</small></p>
       <div class="order-answer" id="order-answer">${builtHtml}</div>
       <div class="order-bank" id="order-bank">
-        ${item.bank.map((t, i) => `<button type="button" class="token ${cur.built.includes(i) ? 'used' : ''}" data-token-bank="${i}">${esc(t)}</button>`).join('')}
+        ${item.bank.map((t, i) => `<button type="button" class="token ${cur.built.includes(i) ? 'used' : ''}" data-jp data-token-bank="${i}">${esc(t)}</button>`).join('')}
       </div>`;
     return;
   }
@@ -2301,7 +2369,7 @@ function renderSession() {
       ${phaseTag(item.phase)}
       <p class="prompt">${esc(item.prompt)}</p>
       <div class="sentence-card">
-        <div class="sentence-jp">${sentenceHtml}</div>
+        <div class="sentence-jp" data-jp>${sentenceHtml}</div>
         <div class="sentence-zh">${esc(sn.zh)}</div>
       </div>
       <div class="options">
@@ -2316,11 +2384,11 @@ function renderSession() {
 
   let headHtml = '';
   if (item.type === 'mc-jp') {
-    headHtml = `<div class="word-show">${esc(item.word.jp)}${cfg.romaji && item.word.romaji ? `<small>${esc(item.word.romaji)}</small>` : ''}</div>`;
+    headHtml = `<div class="word-show" data-jp>${esc(item.word.jp)}${cfg.romaji && item.word.romaji ? `<small>${esc(item.word.romaji)}</small>` : ''}</div>`;
   } else if (item.type === 'mc-zh') {
     headHtml = `<div class="word-show zh">${esc(item.word.zh)}<small>选择对应的日语说法</small></div>`;
   } else if (item.type === 'kana') {
-    headHtml = `<div class="word-show">${esc(item.word.jp)}<small>选出正确的读音</small></div>`;
+    headHtml = `<div class="word-show" data-jp>${esc(item.word.jp)}<small data-jp>选出正确的读音</small></div>`;
   } else if (item.type === 'listen') {
     headHtml = `<button type="button" class="listen-btn" data-speak="${esc(item.word.jp)}"><span class="bubble">🔊</span><span>点击播放 · 可再听一次</span></button>`;
   }
@@ -2333,7 +2401,7 @@ function renderSession() {
       ${item.options.map((o, i) => `
         <button type="button" class="option ${s.current.selected === i ? 'selected' : ''}" data-opt="${i}">
           <span class="option-key">${i + 1}</span>
-          <span class="option-main ${item.type === 'mc-zh' ? 'jp' : ''}">${esc(o.main)}</span>
+          <span class="option-main ${item.type === 'mc-zh' ? 'jp' : ''}" ${item.type === 'mc-zh' || item.type === 'kana' || item.type === 'fill' ? 'data-jp' : ''}>${esc(o.main)}</span>
           ${o.sub ? `<span class="option-sub">${esc(o.sub)}</span>` : ''}
         </button>`).join('')}
     </div>`;
@@ -2454,18 +2522,18 @@ function nextItem() {
 
 function pauseSession() {
   if (!activeSession) return;
-  user.activeSession = activeSession;
-  saveDB();
+  const s = activeSession;
+  rememberSession(s);
   activeSession = null;
   $('#overlay-session').hidden = true;
   document.body.style.overflow = '';
   renderLearn();
-  toast('已保存进度，随时可以继续');
+  toast(`停在第 ${Math.min(s.index + 1, s.items.length)} / ${s.items.length} 步 · 本次可以接着学，关掉页面就重来`);
 }
 
 function resumeSession() {
-  if (!user.activeSession) return;
-  const s = user.activeSession;
+  const s = pendingMemo();
+  if (!s) { renderLearn(); return; }
   s.current = null;
   activeSession = s;
   $('#overlay-session').hidden = false;
@@ -2476,7 +2544,7 @@ function resumeSession() {
 function finishSession() {
   const s = activeSession;
   if (!s) return;
-  user.activeSession = null;
+  forgetSession(s);
   activeSession = null;
   $('#overlay-session').hidden = true;
   document.body.style.overflow = '';
@@ -2629,7 +2697,7 @@ function finishUnitTest(s) {
     sub: `答对 ${score}/${total}。先上完这节复习小课，才能继续下一单元。`,
     stats: [`${wrong.length} 处错题`, '复习小课约 1 分钟'],
     extraHtml: wrong.length
-      ? `<div class="weak-list">${wrong.slice(0, 6).map(w => `<span>${esc(w.jp)}</span>`).join('')}</div>`
+      ? `<div class="weak-list">${wrong.slice(0, 6).map(w => `<span data-jp>${esc(w.jp)}</span>`).join('')}</div>`
       : '',
     primary: { label: '开始复习小课', action: () => startRemedial(ui) },
     secondary: { label: '稍后再说', action: () => renderLearn() }
@@ -2676,7 +2744,7 @@ function finishFinalTest(s) {
       : '先别急，总复习会重点安排这次的错题。',
     stats: [`${score}/${total} 正确`, '+100 XP', `错题 ${wrong.length} 处`],
     extraHtml: wrong.length
-      ? `<div class="weak-list">${wrong.slice(0, 6).map(w => `<span>${esc(w.jp)}</span>`).join('')}</div>`
+      ? `<div class="weak-list">${wrong.slice(0, 6).map(w => `<span data-jp>${esc(w.jp)}</span>`).join('')}</div>`
       : '',
     primary: { label: '进入总复习', action: () => showView('review') },
     secondary: { label: '回到学习路径', action: () => showView('learn') },
@@ -2737,7 +2805,9 @@ function renderCards() {
   if (!total) {
     $('#card-tag').textContent = '单词卡';
     $('#card-jp').textContent = '还没有单词';
+    $('#card-jp').removeAttribute('data-jp');
     $('#card-kana').textContent = '完成第 1 课';
+    $('#card-kana').removeAttribute('data-jp');
     $('#card-romaji').textContent = '';
     $('#card-zh').textContent = '学过的单词会自动收进这里。';
     $('#card-note').textContent = '去学习路径开始第一课吧';
@@ -2753,7 +2823,9 @@ function renderCards() {
   const unit = curriculum[w.lesson ? Math.ceil(w.lesson / 5) - 1 : 0];
   $('#card-tag').textContent = `第 ${w.lesson || '?'} 课${w.scenario ? ' · 场景词' : ''}`;
   $('#card-jp').textContent = w.jp;
+  $('#card-jp').setAttribute('data-jp', '1');
   $('#card-kana').textContent = w.kana;
+  $('#card-kana').setAttribute('data-jp', '1');
   $('#card-romaji').textContent = w.romaji || '';
   $('#card-zh').textContent = w.zh;
   $('#card-note').textContent = unit ? `${unit.title} · 点击卡片翻回正面` : '点击卡片翻回正面';
@@ -2869,8 +2941,8 @@ function renderReview() {
         <span class="chip gold"><b>${wrong.length}</b> 处</span>
       </div>
       <div class="word-grid">
-        ${wrongWords.slice(0, 12).map(w => `<div class="word-pill weak"><b>${esc(w.jp)}</b><span>${esc(w.zh)}</span><strong>大测试错题</strong></div>`).join('')}
-        ${wrongSentences.slice(0, 4).map(s => `<div class="word-pill weak"><b style="font-size:13px">${esc(s.jp)}</b><span>${esc(s.zh)}</span><strong>句型错题</strong></div>`).join('')}
+        ${wrongWords.slice(0, 12).map(w => `<div class="word-pill weak"><b data-jp>${esc(w.jp)}</b><span>${esc(w.zh)}</span><strong>大测试错题</strong></div>`).join('')}
+        ${wrongSentences.slice(0, 4).map(s => `<div class="word-pill weak"><b data-jp style="font-size:13px">${esc(s.jp)}</b><span>${esc(s.zh)}</span><strong>句型错题</strong></div>`).join('')}
       </div>
     </div>`;
   } else {
@@ -2897,7 +2969,7 @@ function renderReview() {
       <div><h2>值得再看的单词</h2><p class="muted">按正确率和最近表现挑出来的。</p></div>
     </div>
     <div class="word-grid">
-      ${weak.map(w => `<button type="button" class="word-pill" data-speak="${esc(w.jp)}"><b>${esc(w.jp)}</b><span>${esc(w.zh)}</span></button>`).join('') || '<p class="muted">还没有足够的练习记录。</p>'}
+      ${weak.map(w => `<button type="button" class="word-pill" data-speak="${esc(w.jp)}"><b data-jp>${esc(w.jp)}</b><span>${esc(w.zh)}</span></button>`).join('') || '<p class="muted">还没有足够的练习记录。</p>'}
     </div>
   </div>`;
 
@@ -2915,7 +2987,7 @@ function renderProfile() {
   const acc = user.stats.answers ? Math.round(user.stats.correct / user.stats.answers * 100) : 0;
   const streak = calcStreak();
   const initial = (user.username || '?').slice(0, 1).toUpperCase();
-  const joined = new Date(user.createdAt).toLocaleDateString('zh-CN');
+  const joined = new Date(user.createdAt).toLocaleDateString(localeOf());
   const finalDone = !!(user.finalTest && user.finalTest.done);
   const legacy = readLegacyDB();
   const legacyNames = legacy ? Object.keys(legacy.users).filter(n => legacy.users[n]) : [];
@@ -2970,11 +3042,12 @@ function renderProfile() {
     <div class="panel">
       <div class="panel-head"><div><h2>账户</h2><p class="muted">所有学习数据保存在 Supabase 云端。</p></div></div>
       <div class="account-row">
-        <div><strong>登录邮箱</strong><p class="muted">${esc(user.email || '')}</p></div>
+        <div><strong>登录昵称</strong><p class="muted">${esc(user.username)}（用它和密码登录，也是页面上显示的名字）</p></div>
         <span class="chip green">Supabase 云端</span>
       </div>
       <div class="account-row">
-        <div><strong>昵称</strong><p class="muted">${esc(user.username)}（显示在页面上）</p></div>
+        <div><strong>界面语言</strong><p class="muted">切换界面和释义语言，日语内容不变。</p></div>
+        <select id="profile-lang" class="profile-select" style="border:2px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;font-weight:700;font-size:13px">${langOptionsHTML()}</select>
       </div>
       ${legacyNames.length ? `<div class="account-row">
         <div><strong>导入本机旧进度</strong><p class="muted">发现旧版本地数据：${esc(legacyNames.join('、'))}。导入到当前云端账户后，本地副本会删除。</p></div>
@@ -3080,6 +3153,12 @@ function exportData() {
 }
 
 function bindGlobal() {
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (!el || !el.id) return;
+    if (el.id === 'lang-select' || el.id === 'profile-lang') setLang(el.value);
+  });
+
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-action]');
     if (!el) return;
@@ -3196,6 +3275,7 @@ async function startFromConfig() {
 }
 
 async function init() {
+  applyLang(readLang());
   bindAuth();
   bindOnboarding();
   bindApp();
@@ -3208,4 +3288,2480 @@ async function init() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
-//（注：内容由AI生成）
+
+/* ==========================================================================
+ * 21. 界面语言：中文 / English / Français / 한국어 / Español
+ * 页面文案仍按中文原文渲染，渲染后统一按字典换成目标语言，
+ * 所以每一句拼好的话、每个按钮、每条提示都能跟着语言切换。
+ * ==========================================================================*/
+const LANG_KEY = 'kotoba_lang';
+const LANGS = {
+  zh: { label: '中文', locale: 'zh-CN' },
+  en: { label: 'English', locale: 'en-US' },
+  fr: { label: 'Français', locale: 'fr-FR' },
+  ko: { label: '한국어', locale: 'ko-KR' },
+  es: { label: 'Español', locale: 'es-ES' }
+};
+let LANG = 'zh';
+
+/* 中文原文 → 译文（由构建脚本生成） */
+const I18N = {
+  en: {
+"先完成前一节课，解锁这一课": "Finish the previous lesson to unlock this one",
+"先完成大测试": "Finish the final test first",
+"先完成本单元的 5 节课": "Finish all 5 lessons in this unit first",
+"先通过全部 6 个单元小测": "Pass all six unit tests first",
+"学习数据已导出": "Your data has been exported",
+"学习计划已生成，开始第 1 课吧": "Your plan is ready — start with lesson 1",
+"完成大测试后开放总复习": "Full review unlocks after the final test",
+"已连接 Supabase，可以注册或登录了": "Supabase connected — you can sign up or log in now",
+"当前浏览器不支持语音朗读": "This browser can't do speech playback",
+"旧进度已迁移到 Supabase，本地副本已删除": "Old progress moved to Supabase; the local copy is deleted",
+"没有找到旧版本地学习数据": "No old local learning data found",
+"没有找到这个本地账户": "No such local account",
+"请登录另一个账户": "Please log in with another account",
+"迁移没有写入云端，本地数据仍然保留": "Migration didn't reach the cloud — local data is still here",
+"还没有足够的单词，先去上几节课": "Not enough words yet — do a few lessons first",
+"这个单元已经通过啦": "This unit is already passed",
+"难度已更新，下一节课生效": "Level updated — it applies from the next lesson",
+"开始总复习": "Start full review",
+"约 2 分钟": "about 2 min",
+"每轮总复习都会从 6 个单元各抽内容，大测试错题优先。": "Each round pulls from all six units, with final-test mistakes first.",
+"复习完成！": "Review complete!",
+"至少 8 位": "at least 8 characters",
+"答对了！": "Correct!",
+"漂亮！": "Nice!",
+"就是它！": "That's it!",
+"再记一下": "Not quite — remember this",
+"正确答案：": "Correct answer: ",
+    "听发音，选出它的意思": "Listen and pick the meaning",
+    "把词语排成正确的句子": "Put the words in the right order",
+    "这个日语是什么意思？": "What does this Japanese mean?",
+    "这个词怎么读？": "How do you read this word?",
+    "选择正确的日语说法": "Choose the right Japanese",
+    "选词填空，补全句子": "Fill the blank to complete the sentence",
+    "2–16 个字符，不能有空格": "2–16 characters, no spaces",
+    "30 节短课 · 随堂测试 · 单元小测 · 单词卡 · 场景化复习": "30 short lessons · quizzes · unit tests · flashcards · scenario review",
+    "30 节课之后，用一次测试检验，再针对错题复习。": "After 30 lessons, take a final test and review what you missed.",
+    "Supabase → Project Settings → API：复制 Project URL 与 publishable key（旧界面叫 anon / public）。这里只能放公开钥匙，绝不要填 service_role 或 secret key。": "Supabase → Project Settings → API: copy the Project URL and the publishable key (called anon / public in older dashboards). Only public keys go here — never service_role or a secret key.",
+    "Supabase 云端": "Supabase cloud",
+    "XP 经验值": "XP",
+    "arigatō · 谢谢": "arigatō · thank you",
+    "eyJhbGciOi… 或 sb_publishable_…": "eyJhbGciOi… or sb_publishable_…",
+    "← 上一张": "← Previous",
+    "← 返回上一步": "← Back",
+    "一点点积累起来的标记。": "Small marks you collect along the way.",
+    "一直保持登录": "Keep me signed in",
+    "下一张 →": "Next →",
+    "下载当前账户的 JSON 备份。": "Download a JSON backup of this account.",
+    "不记录进度": "Progress not recorded",
+    "个人中心": "Profile",
+    "个单词": " words",
+    "中文": "Chinese",
+    "主导航": "Main navigation",
+    "你主要想在什么场景用日语？": "Where will you use Japanese most?",
+    "你好，小明": "Hi, 小明",
+    "你现在的日语水平？": "What's your Japanese level?",
+    "你的昵称": "Your nickname",
+    "值得再看的单词": "Words worth another look",
+    "先回学习路径": "Back to the path",
+    "先生": "teacher",
+    "全部单元": "All units",
+    "再测一次": "Take it again",
+    "再输入一次": "Type it again",
+    "切换界面和释义语言，日语内容不变。": "Switch the interface and meaning language; the Japanese stays the same.",
+    "切换账号": "Switch account",
+    "创建账户": "Create account",
+    "加入复习": "Add to review",
+    "单元": "Unit",
+    "单元小测": "Unit test",
+    "单词": "Words",
+    "单词卡": "Flashcards",
+    "只填一次": "Fill it once",
+    "只看未掌握": "Only not mastered",
+    "名前": "name",
+    "场景词": "Scenario word",
+    "处": " issues",
+    "复习": "Review",
+    "复习小课": "Review lesson",
+    "复习次数": "Review sessions",
+    "复习覆盖范围": "What each review covers",
+    "大测试与总复习": "Final test & full review",
+    "大测试错题": "Final test mistakes",
+    "天": " days",
+    "学习": "Learn",
+    "学习场景": "Scenario",
+    "学习次数": "Study sessions",
+    "学习路径": "Learning path",
+    "学习难度": "Level",
+    "学过的单词": "Words learned",
+    "学过的单词都会自动收进这里。": "Every word you learn lands here.",
+    "完成场景": "Scenarios done",
+    "完成课程": "Lessons done",
+    "密码": "Password",
+    "导出": "Export",
+    "导出学习数据": "Export your data",
+    "小": "small",
+    "小明": "Learner",
+    "小明（用它和密码登录，也是页面上显示的名字）": "Learner (use it with your password; it's also the name shown)",
+    "已掌握": "Mastered",
+    "已掌握单词": "Words mastered",
+    "已连接 Supabase：账号与学习进度保存在云端。": "Connected to Supabase: accounts and progress live in the cloud.",
+    "底部导航": "Bottom navigation",
+    "影响提示多少和每节练习数量，可随时调整。": "Changes how many hints and exercises you get; adjustable anytime.",
+    "总复习": "Full review",
+    "想一个昵称，它就是你的账号。进度保存到云端。": "Pick a nickname — that's your account. Progress is saved in the cloud.",
+    "成就": "Achievements",
+    "我的": "Me",
+    "我的学习": "My learning",
+    "所有学习数据保存在 Supabase 云端。": "All learning data is stored in Supabase.",
+    "所有数据都属于当前账户，保存在 Supabase 云端。": "All data belongs to the current account and is stored in Supabase.",
+    "把日语学成习惯。": "Make Japanese a daily habit.",
+    "把薄弱的地方补上": "Patch up the weak spots",
+    "按正确率和最近表现挑出来的。": "Picked by accuracy and recent performance.",
+    "新单词": "New word",
+    "旅行 · 零基础": "Travel · Beginner",
+    "旅行（场景决定附加词汇；更换场景需要重置计划，暂不提供）": "Travel (the scenario adds extra words; changing it would reset your plan, not available yet)",
+    "日语小步": "Kotoba",
+    "昵称": "Nickname",
+    "昵称即账号，不需要邮箱；忘记密码只能重新注册。学习记录写入 Supabase 的 user_progress 表。": "Your nickname is your account — no email needed. If you forget the password you must sign up again. Records go to Supabase's user_progress table.",
+    "暂停": "Pause",
+    "暂停并退出": "Pause and exit",
+    "标记已掌握": "Mark as mastered",
+    "检查": "Check",
+    "欢迎回来": "Welcome back",
+    "每天三分钟，": "Three minutes a day,",
+    "注册": "Sign up",
+    "注册并开始": "Sign up and start",
+    "点击卡片 / 空格翻面": "Tap the card / press space to flip",
+    "点击播放 · 可再听一次": "Tap to play · listen again",
+    "点选下方词语，按顺序组成句子": "Tap the words below to build the sentence",
+    "用昵称和密码登录，不需要邮箱。": "Log in with your nickname and password — no email.",
+    "田中": "Tanaka",
+    "界面语言": "Interface language",
+    "登录": "Log in",
+    "登录昵称": "Login nickname",
+    "看看单词卡": "See the flashcards",
+    "确认密码": "Confirm password",
+    "答题正确率": "Accuracy",
+    "继续": "Continue",
+    "继续学习": "Keep learning",
+    "翻卡复习": "Flip to review",
+    "翻转卡片": "Flip the card",
+    "记住它，等会儿会考到。": "Remember it — you'll be tested on it.",
+    "课程完成！": "Lesson complete!",
+    "账户": "Account",
+    "账户与学习进度保存在 Supabase 云端；本机只缓存登录状态。": "Accounts and progress are saved in Supabase; this device only caches your login.",
+    "起步：发音与寒暄 · 点击卡片翻回正面": "Sounds & greetings · tap the card to flip back",
+    "输入密码": "Enter password",
+    "返回": "Back",
+    "返回修改": "Back to edit",
+    "这些内容会在复习里优先出现。": "These come up first in review.",
+    "进度会自动保存，下次登录继续。": "Progress saves automatically — pick up next time.",
+    "连接 Supabase": "Connect Supabase",
+    "连接并测试": "Connect and test",
+    "连续学习": "Streak",
+    "连续学习天数": "Streak days",
+    "退出 / 切换账户": "Log out / switch account",
+    "退出登录": "Log out",
+    "选择对应的日语说法": "Pick the matching Japanese",
+    "重做随堂测试": "Retake the quiz",
+    "错题": "Mistakes",
+    "随堂测试": "Quiz",
+    "随堂测试差一点": "Just short on the quiz",
+    "题目会换一批": "Questions will change",
+    "＿＿": "＿＿",
+    "🔊 发音": "🔊 Say it",
+    "🔊 听发音": "🔊 Listen",
+    "三日连续": "3-day streak",
+    "五十词": "Fifty words",
+    "六单元全通": "All six units",
+    "单元通关": "Unit cleared",
+    "参加 30 课综合测试": "Take the 30-lesson final test",
+    "学过 50 个单词": "Learn 50 words",
+    "完成任意一节课": "Finish any lesson",
+    "完成大测试": "Finish the final test",
+    "第一课": "First lesson",
+    "连续学习 3 天": "Study 3 days in a row",
+    "通过一次单元小测": "Pass a unit test",
+    "通过全部单元小测": "Pass every unit test",
+    "从问候和假名开始，罗马音全程提示，练习以选择为主。": "Starts with greetings and kana, romaji everywhere, mostly multiple choice.",
+    "强化听辨、读音和造句，练习更多、节奏更快。": "More listening, reading aloud and sentence building, more practice, faster pace.",
+    "有一点基础": "Some basics",
+    "能简单交流": "Can chat simply",
+    "认识假名，减少罗马音提示，加入读音和造句练习。": "Knows kana, fewer romaji hints, adds reading and sentence building.",
+    "零基础": "Beginner",
+    "一个人生活、天气、打扫和散步，最贴近每天的表达。": "Living alone, weather, chores and walks — the closest to everyday talk.",
+    "从喜欢的动画和角色出发，学更口语、更有情绪的日语。": "Start from anime and characters you love, learn more casual, emotional Japanese.",
+    "从拉面店到屋台，用日语点餐、问味道和预约座位。": "From ramen shops to street stalls: order, ask about taste, book seats.",
+    "台词 · 声优 · 周边 · 圣地": "Lines · voice actors · merch · anime spots",
+    "名片 · 会议 · 报价 · 出差": "Cards · meetings · quotes · trips",
+    "商务": "Business",
+    "天气 · 家务 · 散步 · 朋友": "Weather · chores · walks · friends",
+    "把日语用在下一趟旅行里：车站、旅馆、餐厅和土特产店。": "Use your Japanese on the next trip: stations, inns, restaurants and souvenir shops.",
+    "教室、社团、食堂和考试，校园生活里最常用的表达。": "Classrooms, clubs, canteens and exams — the campus basics.",
+    "日常": "Daily",
+    "校园": "Campus",
+    "点餐 · 味道 · 市场 · 预约": "Ordering · taste · markets · booking",
+    "美食": "Food",
+    "职场里的礼貌表达：名片、会议、拜访客户和写邮件。": "Polite workplace language: cards, meetings, client visits and emails.",
+    "课堂 · 社团 · 食堂 · 考试": "Classes · clubs · canteen · exams",
+    "问路 · 酒店 · 点餐 · 购物": "Directions · hotels · ordering · shopping",
+    "人际与情感": "People & feelings",
+    "从第一句问候开始": "Starting with your first greeting",
+    "出行与地点": "Getting around",
+    "场景实战": "Real scenes",
+    "家人、朋友、邀请和心情": "Family, friends, invitations and moods",
+    "把 30 节课用到真实对话里": "Put the 30 lessons into real conversation",
+    "把一天用日语过一遍": "Live a day in Japanese",
+    "时间与日常": "Time & daily life",
+    "点单、结账、说味道": "Order, pay, describe taste",
+    "购物与餐厅": "Shopping & restaurants",
+    "起步：发音与寒暄": "Sounds & greetings",
+    "问路、坐车、求助": "Ask the way, ride, ask for help",
+    "一天里最常用的寒暄": "The greetings you use every day",
+    "买衣服：尺寸、颜色、退货": "Buying clothes: size, colour, returns",
+    "介绍家人和朋友": "Introduce family and friends",
+    "介绍自己，说出身份": "Introduce yourself and your role",
+    "借东西、等待、请求许可": "Borrow, wait, ask permission",
+    "发出邀请、接受或拒绝": "Invite, accept or decline",
+    "在便利店问支付方式": "Ask about payment at a konbini",
+    "在店里指东西、买东西": "Point at things and buy them",
+    "换乘、站台、晚点": "Transfers, platforms, delays",
+    "旅行中的动作：到达、出发、住宿、拍照": "Travel moves: arrive, leave, stay, take photos",
+    "用形容词描述大小、贵贱和味道": "Describe size, price and taste with adjectives",
+    "用日语打招呼、道谢和道歉": "Greet, thank and apologise in Japanese",
+    "看菜单、点单、结账": "Read the menu, order, pay",
+    "礼貌地请求、回应和道歉": "Ask, respond and apologise politely",
+    "聊最近、工作、爱好，道别": "Talk about recent life, work, hobbies, then say goodbye",
+    "认识常见食物，点数量": "Learn common foods and counts",
+    "认识餐桌和家里的常见名词": "Everyday words for the table and home",
+    "说交通工具和上下车": "Vehicles, boarding and getting off",
+    "说今天、明天和星期": "Today, tomorrow and the weekdays",
+    "说出 1 到 5，点东西的数量": "Count 1–5 and order quantities",
+    "说出 6 到 10，问多少钱": "Count 6–10 and ask the price",
+    "说味道和喜好": "Talk about taste and likes",
+    "说开心、难过、累和担心": "Say happy, sad, tired and worried",
+    "说方向、远近": "Directions, near and far",
+    "说时间和一天的时段": "Tell time and parts of the day",
+    "说起床、睡觉、吃、喝、去、看": "Get up, sleep, eat, drink, go, see",
+    "迷路、求助、请对方再说一次": "Get lost, ask for help, ask them to repeat",
+    "酒店入住、退房、房间设施": "Hotel check-in, check-out, room details",
+    "问地点在哪里": "Ask where a place is",
+    "listen": "listen",
+    "一": "one",
+    "一个": "one (piece)",
+    "一起": "together",
+    "七": "seven",
+    "三": "three",
+    "上司": "boss",
+    "上映": "screening",
+    "下车": "get off",
+    "不可以做…": "must not do…",
+    "不好意思／对不起": "sorry / excuse me",
+    "不擅长／不喜欢": "not good at / don't like",
+    "不／不是": "no / not",
+    "两个人": "two people",
+    "乘坐": "ride",
+    "九": "nine",
+    "买": "buy",
+    "二": "two",
+    "五": "five",
+    "今天": "today",
+    "会议": "meeting",
+    "住宿": "lodging",
+    "体育馆": "gymnasium",
+    "作业": "homework",
+    "你": "you",
+    "你好": "hello",
+    "使用": "use",
+    "便利店": "convenience store",
+    "便宜的": "cheap",
+    "借入": "borrow",
+    "借出": "lend",
+    "免税": "duty-free",
+    "入住": "check in",
+    "全部": "all",
+    "八": "eight",
+    "公交": "bus",
+    "公司": "company",
+    "公园": "park",
+    "六": "six",
+    "再一次": "once more",
+    "再来一碗": "one more bowl",
+    "再见": "goodbye",
+    "再／又": "again",
+    "几号站台": "which platform",
+    "出发": "depart",
+    "出差": "business trip",
+    "出租车": "taxi",
+    "分": "minute",
+    "到达": "arrive",
+    "前": "before / front",
+    "动漫": "anime",
+    "医院": "hospital",
+    "十": "ten",
+    "午饭": "lunch",
+    "半": "half",
+    "卖完了": "sold out",
+    "卡": "card",
+    "厕所": "toilet",
+    "厨房": "kitchen",
+    "去": "go",
+    "去吧": "let's go",
+    "取消": "cancel",
+    "可以做…": "may do…",
+    "右": "right",
+    "吃": "eat",
+    "合同": "contract",
+    "同事": "colleague",
+    "名字": "name",
+    "名片": "business card",
+    "后": "after / behind",
+    "周末": "weekend",
+    "周边": "merch",
+    "味道": "taste",
+    "咖啡": "coffee",
+    "咖喱": "curry",
+    "哥哥": "older brother",
+    "啤酒": "beer",
+    "喜欢": "like",
+    "喝": "drink",
+    "四": "four",
+    "图书馆": "library",
+    "圣地": "holy spot",
+    "地图": "map",
+    "声优": "voice actor",
+    "多少钱": "how much",
+    "多谢款待": "thanks for the meal",
+    "多谢／你好（随意）": "thanks / hi (casual)",
+    "大的": "big",
+    "天妇罗": "tempura",
+    "天气": "weather",
+    "套餐": "set meal",
+    "女朋友": "girlfriend",
+    "好吃的": "tasty",
+    "姐姐": "older sister",
+    "学弟／学妹": "junior student",
+    "学校": "school",
+    "学生": "student",
+    "学长／学姐": "senior student",
+    "客户／合作方": "client / partner",
+    "家": "home",
+    "家人": "family",
+    "对不起": "sorry",
+    "寿司": "sushi",
+    "小卖部": "school shop",
+    "小的": "small",
+    "小票": "receipt",
+    "尺寸": "size",
+    "展览会": "exhibition",
+    "工作": "work",
+    "左": "left",
+    "市场": "market",
+    "帮助": "help",
+    "应援": "support",
+    "店": "shop",
+    "座位": "seat",
+    "开心": "happy",
+    "当然": "of course",
+    "快乐": "happy",
+    "急行": "express",
+    "感想": "impressions",
+    "慢慢地": "slowly",
+    "我": "I",
+    "我出门了": "I'm off",
+    "我回来了": "I'm home",
+    "我开动了": "let's eat",
+    "截止日期": "deadline",
+    "房间": "room",
+    "打包／带走": "takeaway",
+    "打扫": "clean",
+    "护照": "passport",
+    "报价": "quote",
+    "担心": "worry",
+    "拉面": "ramen",
+    "拍（照）": "take (photos)",
+    "拜托了": "please",
+    "拜访": "visit",
+    "挑食": "picky",
+    "换乘": "transfer",
+    "换钱": "change money",
+    "推荐": "recommend",
+    "搬家": "move house",
+    "播出": "airing",
+    "收银台": "cashier",
+    "教室": "classroom",
+    "散步": "walk",
+    "料理": "cooking",
+    "旅行": "travel",
+    "旅行团": "tour group",
+    "无线网络": "wi-fi",
+    "日元": "yen",
+    "日式旅馆": "ryokan",
+    "早上": "morning",
+    "早上好": "Good morning",
+    "早餐": "breakfast",
+    "早饭": "breakfast",
+    "明天": "tomorrow",
+    "明白": "understand",
+    "星期一": "Monday",
+    "昨天": "yesterday",
+    "是（礼貌体）": "to be (polite)",
+    "是／好的": "yes / okay",
+    "晚上": "evening / night",
+    "晚上好": "good evening",
+    "晚安": "good night",
+    "晚点": "delay",
+    "景点": "sight",
+    "最新一集": "latest episode",
+    "最近": "recently",
+    "有空": "free (time)",
+    "朋友": "friend",
+    "本命／推的偶像": "favourite idol",
+    "机场": "airport",
+    "母亲": "mother",
+    "每天": "every day",
+    "每站停车": "stops at every station",
+    "毕业": "graduate",
+    "水": "water",
+    "水（礼貌说法）": "water (polite)",
+    "没关系": "no problem",
+    "洗衣服": "do laundry",
+    "温泉": "hot spring",
+    "满座": "full (seats)",
+    "点单": "order",
+    "点（钟点）": "o'clock",
+    "热的": "hot",
+    "照片": "photo",
+    "爱好": "hobby",
+    "父亲": "father",
+    "特产": "souvenir",
+    "独居生活": "living alone",
+    "现在": "now",
+    "现金": "cash",
+    "甜的": "sweet",
+    "电影": "movie",
+    "电车": "train",
+    "男朋友": "boyfriend",
+    "盘子": "plate",
+    "直走": "go straight",
+    "看": "see",
+    "睡觉": "sleep",
+    "社团活动": "club activity",
+    "等": "wait",
+    "等待时间": "waiting time",
+    "筷子": "chopsticks",
+    "米饭／饭": "rice / meal",
+    "精神好": "energetic",
+    "累了": "tired",
+    "结账": "pay",
+    "老师": "teacher",
+    "考试": "exam",
+    "苦的": "bitter",
+    "茶": "tea",
+    "菜单": "menu",
+    "行李": "luggage",
+    "袋子": "bag",
+    "观光": "sightseeing",
+    "计划": "plan",
+    "试穿": "try on",
+    "请": "please",
+    "请给我": "please give me",
+    "课": "lesson",
+    "谢谢": "thank you",
+    "贵的／高的": "expensive / tall",
+    "资料": "documents",
+    "起床": "get up",
+    "路边摊": "street stall",
+    "车票": "ticket",
+    "车站": "station",
+    "辛苦了": "good work",
+    "辣的": "spicy",
+    "近的": "near",
+    "这个": "this",
+    "迷路": "get lost",
+    "退房": "check out",
+    "退货": "return goods",
+    "邀请": "invite",
+    "那个": "that",
+    "酒店": "hotel",
+    "钥匙": "key",
+    "附近／邻居": "nearby / neighbour",
+    "限定": "limited",
+    "难过": "sad",
+    "雨": "rain",
+    "非常": "very",
+    "面包": "bread",
+    "音乐": "music",
+    "预约": "reservation",
+    "颜色": "colour",
+    "食堂": "canteen",
+    "食欲": "appetite",
+    "一起拍照吧。": "Let's take a photo together.",
+    "下个月搬家。": "I'm moving next month.",
+    "下周出差。": "I'm on a business trip next week.",
+    "下次再见吧。": "See you next time.",
+    "今天下雨。": "It's raining today.",
+    "今天也辛苦了。": "Good work today too.",
+    "今天非常开心。": "I'm really happy today.",
+    "会议从三点开始。": "The meeting starts at three.",
+    "作业很多。": "There's a lot of homework.",
+    "你看最新一集了吗？": "Did you see the latest episode?",
+    "初次见面，我是公司的田中。": "Nice to meet you, I'm Tanaka from the company.",
+    "初次见面，我是田中。": "Nice to meet you, I'm Tanaka.",
+    "到车站怎么走？": "How do I get to the station?",
+    "可以拍照吗？": "May I take photos?",
+    "可以用卡支付吗？": "Can I pay by card?",
+    "可以试穿吗？": "Can I try it on?",
+    "吃早饭。": "I eat breakfast.",
+    "吃早饭了吗？": "Did you have breakfast?",
+    "合同截止日期是明天。": "The contract deadline is tomorrow.",
+    "向上司汇报。": "I report to my boss.",
+    "和女朋友看电影。": "I watch a movie with my girlfriend.",
+    "图书馆很安静。": "The library is quiet.",
+    "在公园散步。": "I walk in the park.",
+    "在家喝咖啡。": "I drink coffee at home.",
+    "在市场买东西。": "I shop at the market.",
+    "在食堂吃午饭。": "I have lunch in the canteen.",
+    "坐电车。": "I take the train.",
+    "想预约两个人的座位。": "I'd like to book a table for two.",
+    "我为推的偶像应援。": "I support my favourite idol.",
+    "我买了限定周边。": "I bought limited merch.",
+    "我喜欢甜的东西。": "I like sweet things.",
+    "我喜欢辣的。": "I like spicy food.",
+    "我喜欢这部动漫。": "I like this anime.",
+    "我想买特产。": "I want to buy souvenirs.",
+    "我想去巡圣地。": "I want to visit the anime spots.",
+    "我把报价发过去。": "I'll send the quote.",
+    "我是学生。": "I'm a student.",
+    "我是来旅游的。": "I'm here as a tourist.",
+    "打扫房间。": "I clean the room.",
+    "找学长商量。": "I'll ask my senior for advice.",
+    "早上好，教室见。": "Morning — see you in class.",
+    "明天早上出发。": "I leave tomorrow morning.",
+    "明天是星期一。": "Tomorrow is Monday.",
+    "有什么推荐？": "What do you recommend?",
+    "满座了，正在等位。": "It's full, we're waiting.",
+    "独居生活很不容易。": "Living alone is tough.",
+    "现在是七点。": "It's seven o'clock.",
+    "考试结束了。": "The exam is over.",
+    "要一起去吗？": "Want to come along?",
+    "请借我一支笔。": "Please lend me a pen.",
+    "请再说一次。": "Please say that again.",
+    "请在涩谷换乘。": "Please transfer at Shibuya.",
+    "请直走。": "Go straight, please.",
+    "请给我一杯咖啡。": "A coffee, please.",
+    "请给我三个苹果。": "Three apples, please.",
+    "请给我两个寿司。": "Two sushi, please.",
+    "请给我筷子。": "Chopsticks, please.",
+    "请给我这个。": "This one, please.",
+    "请说说你的感想。": "Tell me what you thought.",
+    "车站在哪里？": "Where is the station?",
+    "这个可以免税吗？": "Is this duty-free?",
+    "这个多少钱？": "How much is this?",
+    "这个蛋糕很好吃。": "This cake is delicious.",
+    "这是我的朋友。": "This is my friend.",
+    "这道菜很好吃。": "This dish is delicious.",
+    "麻烦办理入住。": "I'd like to check in.",
+    "餐厅预约、座位、打包": "Book a table, seats, takeaway",
+    "场景决定附加词汇；更换场景需要重置计划，暂不提供": "the scenario decides the extra words; switching it would reset the plan, not available yet",
+    "用它和密码登录，也是页面上显示的名字": "use it with your password — it is also the name shown on screen",
+    "30 节课 / 6 次单元小测 / 1 次大测试 / 总复习": "30 lessons / 6 unit tests / 1 final test / full review",
+    "本次可以接着学，关掉页面就重来": "you can carry on in this session; closing the page starts over",
+    "点击卡片翻回正面": "tap the card to flip back",
+    "已加入重点复习": "added to priority review",
+    "已标记掌握": "marked as mastered",
+    "未选择场景": "no scenario yet",
+    "未选择难度": "no level yet",
+    "未选择": "not set",
+    "学习者": "learner"
+  },
+  fr: {
+"先完成前一节课，解锁这一课": "Termine d'abord la leçon précédente pour débloquer celle-ci",
+"先完成大测试": "Termine d'abord le test final",
+"先完成本单元的 5 节课": "Termine d'abord les 5 leçons de cette unité",
+"先通过全部 6 个单元小测": "Réussis d'abord les six tests d'unité",
+"学习数据已导出": "Données exportées",
+"学习计划已生成，开始第 1 课吧": "Ton plan est prêt — commence par la leçon 1",
+"完成大测试后开放总复习": "La révision complète s'ouvre après le test final",
+"已连接 Supabase，可以注册或登录了": "Supabase connecté — tu peux t'inscrire ou te connecter",
+"当前浏览器不支持语音朗读": "Ce navigateur ne gère pas la synthèse vocale",
+"旧进度已迁移到 Supabase，本地副本已删除": "Ancienne progression migrée vers Supabase ; la copie locale est supprimée",
+"没有找到旧版本地学习数据": "Aucune ancienne progression locale trouvée",
+"没有找到这个本地账户": "Compte local introuvable",
+"请登录另一个账户": "Connecte-toi avec un autre compte",
+"迁移没有写入云端，本地数据仍然保留": "La migration n'a pas atteint le cloud — les données locales restent",
+"还没有足够的单词，先去上几节课": "Pas encore assez de mots — fais quelques leçons",
+"这个单元已经通过啦": "Cette unité est déjà validée",
+"难度已更新，下一节课生效": "Niveau mis à jour — à partir de la prochaine leçon",
+"开始总复习": "Lancer la révision",
+"约 2 分钟": "environ 2 min",
+"每轮总复习都会从 6 个单元各抽内容，大测试错题优先。": "Chaque révision pioche dans les six unités, en priorité les erreurs du test final.",
+"复习完成！": "Révision terminée !",
+"至少 8 位": "au moins 8 caractères",
+"答对了！": "Bonne réponse !",
+"漂亮！": "Bien joué !",
+"就是它！": "C'est ça !",
+"再记一下": "Pas tout à fait — retiens bien",
+"正确答案：": "Bonne réponse : ",
+    "听发音，选出它的意思": "Écoutez et choisissez le sens",
+    "把词语排成正确的句子": "Remettez les mots dans le bon ordre",
+    "这个日语是什么意思？": "Que signifie ce mot japonais ?",
+    "这个词怎么读？": "Comment se lit ce mot ?",
+    "选择正确的日语说法": "Choisissez la bonne expression japonaise",
+    "选词填空，补全句子": "Complétez la phrase avec le bon mot",
+    "2–16 个字符，不能有空格": "2 à 16 caractères, sans espaces",
+    "30 节短课 · 随堂测试 · 单元小测 · 单词卡 · 场景化复习": "30 leçons courtes · quiz · tests d'unité · cartes mémo · révision par thème",
+    "30 节课之后，用一次测试检验，再针对错题复习。": "Après les 30 leçons, un test final puis une révision ciblée des erreurs.",
+    "Supabase → Project Settings → API：复制 Project URL 与 publishable key（旧界面叫 anon / public）。这里只能放公开钥匙，绝不要填 service_role 或 secret key。": "Supabase → Project Settings → API : copiez l'URL du projet et la clé publishable (appelée anon / public dans l'ancienne interface). Mettez uniquement une clé publique, jamais service_role ni secret.",
+    "Supabase 云端": "Cloud Supabase",
+    "XP 经验值": "XP",
+    "arigatō · 谢谢": "arigatō · merci",
+    "eyJhbGciOi… 或 sb_publishable_…": "eyJhbGciOi… ou sb_publishable_…",
+    "← 上一张": "← Précédente",
+    "← 返回上一步": "← Retour",
+    "一点点积累起来的标记。": "De petites marques accumulées au fil du temps.",
+    "一直保持登录": "Rester connecté",
+    "下一张 →": "Suivante →",
+    "下载当前账户的 JSON 备份。": "Télécharger une sauvegarde JSON de ce compte.",
+    "不记录进度": "Progression non enregistrée",
+    "个人中心": "Profil",
+    "个单词": "mots",
+    "中文": "Chinois",
+    "主导航": "Navigation principale",
+    "你主要想在什么场景用日语？": "Dans quelles situations utiliserez-vous le japonais ?",
+    "你好，小明": "Bonjour, 小明",
+    "你现在的日语水平？": "Quel est votre niveau de japonais ?",
+    "你的昵称": "Votre pseudo",
+    "值得再看的单词": "Mots à revoir",
+    "先回学习路径": "Retour au parcours",
+    "先生": "professeur",
+    "全部单元": "Toutes les unités",
+    "再测一次": "Refaire le test",
+    "再输入一次": "Retapez-le",
+    "切换界面和释义语言，日语内容不变。": "Changez la langue de l'interface et des traductions, le japonais reste identique.",
+    "切换账号": "Changer de compte",
+    "创建账户": "Créer un compte",
+    "加入复习": "Ajouter à la révision",
+    "单元": "Unité",
+    "单元小测": "Test d'unité",
+    "单词": "Mots",
+    "单词卡": "Cartes mémo",
+    "只填一次": "À remplir une fois",
+    "只看未掌握": "Seulement non maîtrisés",
+    "名前": "nom",
+    "场景词": "Mot du thème",
+    "处": "points",
+    "复习": "Révision",
+    "复习小课": "Leçon de révision",
+    "复习次数": "Sessions de révision",
+    "复习覆盖范围": "Ce que couvre la révision",
+    "大测试与总复习": "Test final et révision générale",
+    "大测试错题": "Erreurs du test final",
+    "天": "jours",
+    "学习": "Apprendre",
+    "学习场景": "Thème",
+    "学习次数": "Sessions",
+    "学习路径": "Parcours",
+    "学习难度": "Difficulté",
+    "学过的单词": "Mots appris",
+    "学过的单词都会自动收进这里。": "Chaque mot appris arrive ici automatiquement.",
+    "完成场景": "Thèmes terminés",
+    "完成课程": "Leçons terminées",
+    "密码": "Mot de passe",
+    "导出": "Exporter",
+    "导出学习数据": "Exporter les données",
+    "小": "petit",
+    "小明": "Apprenant",
+    "小明（用它和密码登录，也是页面上显示的名字）": "Apprenant (à utiliser avec le mot de passe, c'est aussi le nom affiché)",
+    "已掌握": "Maîtrisés",
+    "已掌握单词": "Mots maîtrisés",
+    "已连接 Supabase：账号与学习进度保存在云端。": "Supabase connecté : comptes et progression dans le cloud.",
+    "底部导航": "Navigation du bas",
+    "影响提示多少和每节练习数量，可随时调整。": "Modifie le nombre d'indices et d'exercices, réglable à tout moment.",
+    "总复习": "Révision générale",
+    "想一个昵称，它就是你的账号。进度保存到云端。": "Choisissez un pseudo, c'est votre compte. La progression est sauvegardée dans le cloud.",
+    "成就": "Succès",
+    "我的": "Moi",
+    "我的学习": "Mon apprentissage",
+    "所有学习数据保存在 Supabase 云端。": "Toutes les données sont stockées dans Supabase.",
+    "所有数据都属于当前账户，保存在 Supabase 云端。": "Toutes les données appartiennent à ce compte et sont stockées dans Supabase.",
+    "把日语学成习惯。": "Faites du japonais une habitude.",
+    "把薄弱的地方补上": "Renforcez les points faibles",
+    "按正确率和最近表现挑出来的。": "Sélectionnés selon la précision et les résultats récents.",
+    "新单词": "Nouveau mot",
+    "旅行 · 零基础": "Voyage · Débutant",
+    "旅行（场景决定附加词汇；更换场景需要重置计划，暂不提供）": "Voyage (le thème ajoute des mots ; en changer réinitialiserait le plan, pas encore disponible)",
+    "日语小步": "Kotoba",
+    "昵称": "Pseudo",
+    "昵称即账号，不需要邮箱；忘记密码只能重新注册。学习记录写入 Supabase 的 user_progress 表。": "Le pseudo est votre compte, sans e-mail. Mot de passe oublié = nouveau compte. Les données vont dans la table user_progress de Supabase.",
+    "暂停": "Pause",
+    "暂停并退出": "Pause et sortie",
+    "标记已掌握": "Marquer comme maîtrisé",
+    "检查": "Vérifier",
+    "欢迎回来": "Bon retour",
+    "每天三分钟，": "Trois minutes par jour,",
+    "注册": "S'inscrire",
+    "注册并开始": "S'inscrire et commencer",
+    "点击卡片 / 空格翻面": "Touchez la carte / espace pour retourner",
+    "点击播放 · 可再听一次": "Appuyez pour écouter · à réécouter",
+    "点选下方词语，按顺序组成句子": "Touchez les mots ci-dessous pour former la phrase",
+    "用昵称和密码登录，不需要邮箱。": "Connectez-vous avec pseudo et mot de passe, sans e-mail.",
+    "田中": "Tanaka",
+    "界面语言": "Langue de l'interface",
+    "登录": "Se connecter",
+    "登录昵称": "Pseudo",
+    "看看单词卡": "Voir les cartes mémo",
+    "确认密码": "Confirmez le mot de passe",
+    "答题正确率": "Précision",
+    "继续": "Continuer",
+    "继续学习": "Continuer",
+    "翻卡复习": "Retourner pour réviser",
+    "翻转卡片": "Retourner la carte",
+    "记住它，等会儿会考到。": "Retenez-le, il sera testé.",
+    "课程完成！": "Leçon terminée !",
+    "账户": "Compte",
+    "账户与学习进度保存在 Supabase 云端；本机只缓存登录状态。": "Comptes et progression dans Supabase ; l'appareil ne garde que la session.",
+    "起步：发音与寒暄 · 点击卡片翻回正面": "Sonorités et salutations · touchez la carte pour revenir",
+    "输入密码": "Mot de passe",
+    "返回": "Retour",
+    "返回修改": "Retour pour modifier",
+    "这些内容会在复习里优先出现。": "Ces éléments reviennent en priorité dans la révision.",
+    "进度会自动保存，下次登录继续。": "La progression est enregistrée automatiquement, on reprend à la prochaine connexion.",
+    "连接 Supabase": "Connecter Supabase",
+    "连接并测试": "Connecter et tester",
+    "连续学习": "Serie",
+    "连续学习天数": "Jours d'affilée",
+    "退出 / 切换账户": "Se déconnecter / changer de compte",
+    "退出登录": "Se déconnecter",
+    "选择对应的日语说法": "Choisissez la traduction japonaise",
+    "重做随堂测试": "Refaire le quiz",
+    "错题": "Erreurs",
+    "随堂测试": "Quiz",
+    "随堂测试差一点": "Quiz presque réussi",
+    "题目会换一批": "Les questions changeront",
+    "＿＿": "＿＿",
+    "🔊 发音": "🔊 Prononcer",
+    "🔊 听发音": "🔊 Écouter",
+    "三日连续": "3 jours d'affilée",
+    "五十词": "50 mots",
+    "六单元全通": "Les six unités",
+    "单元通关": "Unité validée",
+    "参加 30 课综合测试": "Passer le test final des 30 leçons",
+    "学过 50 个单词": "Apprendre 50 mots",
+    "完成任意一节课": "Terminer une leçon",
+    "完成大测试": "Terminer le test final",
+    "第一课": "Première leçon",
+    "连续学习 3 天": "3 jours d'affilée",
+    "通过一次单元小测": "Réussir un test d'unité",
+    "通过全部单元小测": "Réussir tous les tests",
+    "从问候和假名开始，罗马音全程提示，练习以选择为主。": "On commence par salutations et kana, romaji partout, surtout des QCM.",
+    "强化听辨、读音和造句，练习更多、节奏更快。": "Plus d'écoute, de lecture et de construction, plus d'exercices et un rythme plus rapide.",
+    "有一点基础": "Quelques bases",
+    "能简单交流": "Conversation simple",
+    "认识假名，减少罗马音提示，加入读音和造句练习。": "Connaît les kana, moins de romaji, lecture et construction de phrases.",
+    "零基础": "Débutant",
+    "一个人生活、天气、打扫和散步，最贴近每天的表达。": "Vivre seul, la météo, le ménage et les balades : le plus proche du quotidien.",
+    "从喜欢的动画和角色出发，学更口语、更有情绪的日语。": "Partez des animés et personnages aimés, pour un japonais plus familier et expressif.",
+    "从拉面店到屋台，用日语点餐、问味道和预约座位。": "Du restaurant de ramen aux étals de rue : commander, demander le goût, réserver.",
+    "台词 · 声优 · 周边 · 圣地": "Répliques · doubleurs · goodies · lieux cultes",
+    "名片 · 会议 · 报价 · 出差": "Carte · réunions · devis · déplacements",
+    "商务": "Affaires",
+    "天气 · 家务 · 散步 · 朋友": "Météo · tâches · balades · amis",
+    "把日语用在下一趟旅行里：车站、旅馆、餐厅和土特产店。": "Utilisez le japonais en voyage : gares, auberges, restaurants et boutiques.",
+    "教室、社团、食堂和考试，校园生活里最常用的表达。": "Classes, clubs, cantine et examens : l'essentiel du campus.",
+    "日常": "Quotidien",
+    "校园": "Campus",
+    "点餐 · 味道 · 市场 · 预约": "Commander · goût · marchés · réservation",
+    "美食": "Food",
+    "职场里的礼貌表达：名片、会议、拜访客户和写邮件。": "Politesse au travail : cartes, réunions, visites clients et e-mails.",
+    "课堂 · 社团 · 食堂 · 考试": "Cours · clubs · cantine · examens",
+    "问路 · 酒店 · 点餐 · 购物": "Orientation · hôtel · commander · achats",
+    "人际与情感": "Relations et émotions",
+    "从第一句问候开始": "À partir du premier bonjour",
+    "出行与地点": "Se déplacer",
+    "场景实战": "En situation",
+    "家人、朋友、邀请和心情": "Famille, amis, invitations et humeurs",
+    "把 30 节课用到真实对话里": "Utiliser les 30 leçons en vrai",
+    "把一天用日语过一遍": "Une journée en japonais",
+    "时间与日常": "Temps et quotidien",
+    "点单、结账、说味道": "Commander, payer, décrire le goût",
+    "购物与餐厅": "Achats et restaurants",
+    "起步：发音与寒暄": "Sonorités et salutations",
+    "问路、坐车、求助": "Demander son chemin, prendre le bus, demander de l'aide",
+    "一天里最常用的寒暄": "Les salutations du quotidien",
+    "买衣服：尺寸、颜色、退货": "Acheter des vêtements : taille, couleur, retour",
+    "介绍家人和朋友": "Présenter famille et amis",
+    "介绍自己，说出身份": "Se présenter et dire son rôle",
+    "借东西、等待、请求许可": "Emprunter, attendre, demander la permission",
+    "发出邀请、接受或拒绝": "Inviter, accepter ou refuser",
+    "在便利店问支付方式": "Demander le paiement en supérette",
+    "在店里指东西、买东西": "Montrer et acheter en magasin",
+    "换乘、站台、晚点": "Changements, quais, retards",
+    "旅行中的动作：到达、出发、住宿、拍照": "Gestes du voyage : arriver, partir, loger, photographier",
+    "用形容词描述大小、贵贱和味道": "Décrire taille, prix et goût avec des adjectifs",
+    "用日语打招呼、道谢和道歉": "Saluer, remercier et s'excuser en japonais",
+    "看菜单、点单、结账": "Lire le menu, commander, payer",
+    "礼貌地请求、回应和道歉": "Demander, répondre et s'excuser avec politesse",
+    "聊最近、工作、爱好，道别": "Parler du quotidien, du travail, des loisirs, puis dire au revoir",
+    "认识常见食物，点数量": "Connaître les aliments courants et les quantités",
+    "认识餐桌和家里的常见名词": "Mots du repas et de la maison",
+    "说交通工具和上下车": "Transports, monter et descendre",
+    "说今天、明天和星期": "Hier, demain et les jours",
+    "说出 1 到 5，点东西的数量": "Compter de 1 à 5 et commander",
+    "说出 6 到 10，问多少钱": "Compter de 6 à 10 et demander le prix",
+    "说味道和喜好": "Parler du goût et des préférences",
+    "说开心、难过、累和担心": "Dire joie, tristesse, fatigue et inquiétude",
+    "说方向、远近": "Directions, près et loin",
+    "说时间和一天的时段": "Dire l'heure et les moments",
+    "说起床、睡觉、吃、喝、去、看": "Se lever, dormir, manger, boire, aller, voir",
+    "迷路、求助、请对方再说一次": "Se perdre, demander de l'aide, faire répéter",
+    "酒店入住、退房、房间设施": "Arrivée, départ et équipements",
+    "问地点在哪里": "Demander où se trouve un lieu",
+    "listen": "écouter",
+    "一": "un",
+    "一个": "un (objet)",
+    "一起": "ensemble",
+    "七": "sept",
+    "三": "trois",
+    "上司": "supérieur",
+    "上映": "projection",
+    "下车": "descendre",
+    "不可以做…": "ne pas pouvoir faire…",
+    "不好意思／对不起": "pardon / désolé",
+    "不擅长／不喜欢": "pas doué / ne pas aimer",
+    "不／不是": "non / pas",
+    "两个人": "deux personnes",
+    "乘坐": "prendre",
+    "九": "neuf",
+    "买": "acheter",
+    "二": "deux",
+    "五": "cinq",
+    "今天": "aujourd'hui",
+    "会议": "réunion",
+    "住宿": "hébergement",
+    "体育馆": "gymnase",
+    "作业": "devoirs",
+    "你": "tu",
+    "你好": "bonjour",
+    "使用": "utiliser",
+    "便利店": "supérette",
+    "便宜的": "bon marché",
+    "借入": "emprunter",
+    "借出": "prêter",
+    "免税": "détaxe",
+    "入住": "arrivée",
+    "全部": "tout",
+    "八": "huit",
+    "公交": "bus",
+    "公司": "entreprise",
+    "公园": "parc",
+    "六": "six",
+    "再一次": "encore une fois",
+    "再来一碗": "un autre bol",
+    "再见": "au revoir",
+    "再／又": "encore",
+    "几号站台": "quel quai",
+    "出发": "départ",
+    "出差": "déplacement",
+    "出租车": "taxi",
+    "分": "minute",
+    "到达": "arriver",
+    "前": "avant",
+    "动漫": "animé",
+    "医院": "hôpital",
+    "十": "dix",
+    "午饭": "déjeuner",
+    "半": "demi",
+    "卖完了": "épuisé",
+    "卡": "carte",
+    "厕所": "toilettes",
+    "厨房": "cuisine",
+    "去": "aller",
+    "去吧": "allons-y",
+    "取消": "annuler",
+    "可以做…": "pouvoir faire…",
+    "右": "droite",
+    "吃": "manger",
+    "合同": "contrat",
+    "同事": "collègue",
+    "名字": "nom",
+    "名片": "carte de visite",
+    "后": "après",
+    "周末": "week-end",
+    "周边": "goodies",
+    "味道": "goût",
+    "咖啡": "café",
+    "咖喱": "curry",
+    "哥哥": "grand frère",
+    "啤酒": "bière",
+    "喜欢": "aimer",
+    "喝": "boire",
+    "四": "quatre",
+    "图书馆": "bibliothèque",
+    "圣地": "lieu culte",
+    "地图": "carte",
+    "声优": "comédien de doublage",
+    "多少钱": "combien",
+    "多谢款待": "merci pour le repas",
+    "多谢／你好（随意）": "merci / salut (familier)",
+    "大的": "grand",
+    "天妇罗": "tempura",
+    "天气": "météo",
+    "套餐": "formule",
+    "女朋友": "copine",
+    "好吃的": "délicieux",
+    "姐姐": "grande sœur",
+    "学弟／学妹": "cadet",
+    "学校": "école",
+    "学生": "étudiant",
+    "学长／学姐": "aîné",
+    "客户／合作方": "client / partenaire",
+    "家": "maison",
+    "家人": "famille",
+    "对不起": "pardon",
+    "寿司": "sushi",
+    "小卖部": "petite boutique",
+    "小的": "petit",
+    "小票": "ticket de caisse",
+    "尺寸": "taille",
+    "展览会": "exposition",
+    "工作": "travail",
+    "左": "gauche",
+    "市场": "marché",
+    "帮助": "aide",
+    "应援": "soutien",
+    "店": "magasin",
+    "座位": "place",
+    "开心": "content",
+    "当然": "bien sûr",
+    "快乐": "joyeux",
+    "急行": "express",
+    "感想": "impression",
+    "慢慢地": "doucement",
+    "我": "je",
+    "我出门了": "je pars",
+    "我回来了": "je suis rentré",
+    "我开动了": "bon appétit",
+    "截止日期": "date limite",
+    "房间": "chambre",
+    "打包／带走": "à emporter",
+    "打扫": "faire le ménage",
+    "护照": "passeport",
+    "报价": "devis",
+    "担心": "inquiétude",
+    "拉面": "ramen",
+    "拍（照）": "prendre (en photo)",
+    "拜托了": "s'il vous plaît",
+    "拜访": "visite",
+    "挑食": "mangeur difficile",
+    "换乘": "correspondance",
+    "换钱": "changer de l'argent",
+    "推荐": "recommander",
+    "搬家": "déménager",
+    "播出": "diffusion",
+    "收银台": "caisse",
+    "教室": "salle de classe",
+    "散步": "promenade",
+    "料理": "cuisine",
+    "旅行": "voyage",
+    "旅行团": "groupe de voyage",
+    "无线网络": "wi-fi",
+    "日元": "yen",
+    "日式旅馆": "ryokan",
+    "早上": "matin",
+    "早上好": "Bonjour",
+    "早餐": "petit-déjeuner",
+    "早饭": "petit-déjeuner",
+    "明天": "demain",
+    "明白": "comprendre",
+    "星期一": "lundi",
+    "昨天": "hier",
+    "是（礼貌体）": "être (poli)",
+    "是／好的": "oui / d'accord",
+    "晚上": "soir",
+    "晚上好": "bonsoir",
+    "晚安": "bonne nuit",
+    "晚点": "retard",
+    "景点": "site touristique",
+    "最新一集": "dernier épisode",
+    "最近": "récemment",
+    "有空": "disponible",
+    "朋友": "ami",
+    "本命／推的偶像": "idol préféré",
+    "机场": "aéroport",
+    "母亲": "mère",
+    "每天": "chaque jour",
+    "每站停车": "omnibus",
+    "毕业": "diplôme",
+    "水": "eau",
+    "水（礼貌说法）": "eau (poli)",
+    "没关系": "ce n'est rien",
+    "洗衣服": "faire la lessive",
+    "温泉": "source chaude",
+    "满座": "complet",
+    "点单": "commander",
+    "点（钟点）": "heure",
+    "热的": "chaud",
+    "照片": "photo",
+    "爱好": "passion",
+    "父亲": "père",
+    "特产": "souvenir",
+    "独居生活": "vie seul",
+    "现在": "maintenant",
+    "现金": "espèces",
+    "甜的": "sucré",
+    "电影": "film",
+    "电车": "train",
+    "男朋友": "petit ami",
+    "盘子": "assiette",
+    "直走": "tout droit",
+    "看": "voir",
+    "睡觉": "dormir",
+    "社团活动": "activité de club",
+    "等": "attendre",
+    "等待时间": "temps d'attente",
+    "筷子": "baguettes",
+    "米饭／饭": "riz / repas",
+    "精神好": "en forme",
+    "累了": "fatigué",
+    "结账": "payer",
+    "老师": "professeur",
+    "考试": "examen",
+    "苦的": "amer",
+    "茶": "thé",
+    "菜单": "menu",
+    "行李": "bagages",
+    "袋子": "sac",
+    "观光": "tourisme",
+    "计划": "plan",
+    "试穿": "essayer",
+    "请": "s'il vous plaît",
+    "请给我": "s'il vous plaît, donnez-moi",
+    "课": "leçon",
+    "谢谢": "merci",
+    "贵的／高的": "cher / haut",
+    "资料": "documents",
+    "起床": "se lever",
+    "路边摊": "étal de rue",
+    "车票": "billet",
+    "车站": "gare",
+    "辛苦了": "bravo",
+    "辣的": "épicé",
+    "近的": "proche",
+    "这个": "ceci",
+    "迷路": "se perdre",
+    "退房": "départ",
+    "退货": "retourner",
+    "邀请": "inviter",
+    "那个": "cela",
+    "酒店": "hôtel",
+    "钥匙": "clé",
+    "附近／邻居": "proche / voisin",
+    "限定": "édition limitée",
+    "难过": "triste",
+    "雨": "pluie",
+    "非常": "très",
+    "面包": "pain",
+    "音乐": "musique",
+    "预约": "réservation",
+    "颜色": "couleur",
+    "食堂": "cantine",
+    "食欲": "appétit",
+    "一起拍照吧。": "Prenons une photo ensemble.",
+    "下个月搬家。": "Je déménage le mois prochain.",
+    "下周出差。": "Je suis en déplacement la semaine prochaine.",
+    "下次再见吧。": "À la prochaine.",
+    "今天下雨。": "Il pleut aujourd'hui.",
+    "今天也辛苦了。": "Bravo pour aujourd'hui aussi.",
+    "今天非常开心。": "Je suis très content aujourd'hui.",
+    "会议从三点开始。": "La réunion commence à trois heures.",
+    "作业很多。": "Il y a beaucoup de devoirs.",
+    "你看最新一集了吗？": "Tu as vu le dernier épisode ?",
+    "初次见面，我是公司的田中。": "Enchanté, je suis Tanaka de l'entreprise.",
+    "初次见面，我是田中。": "Enchanté, je suis Tanaka.",
+    "到车站怎么走？": "Comment aller à la gare ?",
+    "可以拍照吗？": "Puis-je prendre des photos ?",
+    "可以用卡支付吗？": "Puis-je payer par carte ?",
+    "可以试穿吗？": "Puis-je l'essayer ?",
+    "吃早饭。": "Je prends mon petit-déjeuner.",
+    "吃早饭了吗？": "Tu as pris le petit-déjeuner ?",
+    "合同截止日期是明天。": "La date limite du contrat est demain.",
+    "向上司汇报。": "Je fais un rapport à mon supérieur.",
+    "和女朋友看电影。": "Je regarde un film avec ma copine.",
+    "图书馆很安静。": "La bibliothèque est calme.",
+    "在公园散步。": "Je me promène au parc.",
+    "在家喝咖啡。": "Je bois du café à la maison.",
+    "在市场买东西。": "Je fais mes courses au marché.",
+    "在食堂吃午饭。": "Je déjeune à la cantine.",
+    "坐电车。": "Je prends le train.",
+    "想预约两个人的座位。": "Je voudrais réserver pour deux personnes.",
+    "我为推的偶像应援。": "Je soutiens mon idol préféré.",
+    "我买了限定周边。": "J'ai acheté des goodies en édition limitée.",
+    "我喜欢甜的东西。": "J'aime les choses sucrées.",
+    "我喜欢辣的。": "J'aime ce qui est épicé.",
+    "我喜欢这部动漫。": "J'aime cet animé.",
+    "我想买特产。": "Je veux acheter des souvenirs.",
+    "我想去巡圣地。": "Je veux visiter les lieux cultes.",
+    "我把报价发过去。": "J'envoie le devis.",
+    "我是学生。": "Je suis étudiant.",
+    "我是来旅游的。": "Je suis là pour le tourisme.",
+    "打扫房间。": "Je nettoie la chambre.",
+    "找学长商量。": "Je demande conseil à mon aîné.",
+    "早上好，教室见。": "Bonjour, à tout à l'heure en classe.",
+    "明天早上出发。": "Je pars demain matin.",
+    "明天是星期一。": "Demain, c'est lundi.",
+    "有什么推荐？": "Que recommandez-vous ?",
+    "满座了，正在等位。": "C'est complet, nous attendons.",
+    "独居生活很不容易。": "Vivre seul, ce n'est pas facile.",
+    "现在是七点。": "Il est sept heures.",
+    "考试结束了。": "L'examen est terminé.",
+    "要一起去吗？": "Tu viens avec nous ?",
+    "请借我一支笔。": "Prête-moi un stylo, s'il te plaît.",
+    "请再说一次。": "Répétez, s'il vous plaît.",
+    "请在涩谷换乘。": "Veuillez changer à Shibuya.",
+    "请直走。": "Allez tout droit, s'il vous plaît.",
+    "请给我一杯咖啡。": "Un café, s'il vous plaît.",
+    "请给我三个苹果。": "Trois pommes, s'il vous plaît.",
+    "请给我两个寿司。": "Deux sushi, s'il vous plaît.",
+    "请给我筷子。": "Des baguettes, s'il vous plaît.",
+    "请给我这个。": "Celui-ci, s'il vous plaît.",
+    "请说说你的感想。": "Dites-moi votre impression.",
+    "车站在哪里？": "Où est la gare ?",
+    "这个可以免税吗？": "Est-ce détaxé ?",
+    "这个多少钱？": "Combien ça coûte ?",
+    "这个蛋糕很好吃。": "Ce gâteau est délicieux.",
+    "这是我的朋友。": "C'est mon ami.",
+    "这道菜很好吃。": "Ce plat est délicieux.",
+    "麻烦办理入住。": "Je voudrais m'enregistrer.",
+    "餐厅预约、座位、打包": "Réserver, places, à emporter",
+    "场景决定附加词汇；更换场景需要重置计划，暂不提供": "le thème détermine les mots en plus ; en changer réinitialiserait le plan, pas encore possible",
+    "用它和密码登录，也是页面上显示的名字": "à utiliser avec votre mot de passe, c'est aussi le nom affiché",
+    "30 节课 / 6 次单元小测 / 1 次大测试 / 总复习": "30 leçons / 6 tests d'unité / 1 test final / révision générale",
+    "本次可以接着学，关掉页面就重来": "on peut continuer dans cette session, fermer la page remet à zéro",
+    "点击卡片翻回正面": "touchez la carte pour revenir",
+    "已加入重点复习": "ajouté à la révision prioritaire",
+    "已标记掌握": "marqué comme maîtrisé",
+    "未选择场景": "aucun thème",
+    "未选择难度": "aucun niveau",
+    "未选择": "non défini",
+    "学习者": "apprenant"
+  },
+  ko: {
+"先完成前一节课，解锁这一课": "먼저 앞 수업을 끝내야 이 수업이 열립니다",
+"先完成大测试": "먼저 종합 시험을 끝내세요",
+"先完成本单元的 5 节课": "먼저 이 단원의 5개 수업을 끝내세요",
+"先通过全部 6 个单元小测": "먼저 6개 단원 평가를 모두 통과하세요",
+"学习数据已导出": "학습 데이터를 내보냈습니다",
+"学习计划已生成，开始第 1 课吧": "학습 계획이 준비되었습니다 — 1과부터 시작하세요",
+"完成大测试后开放总复习": "종합 시험 후 전체 복습이 열립니다",
+"已连接 Supabase，可以注册或登录了": "Supabase 연결됨 — 이제 가입하거나 로그인할 수 있습니다",
+"当前浏览器不支持语音朗读": "이 브라우저는 음성 읽기를 지원하지 않습니다",
+"旧进度已迁移到 Supabase，本地副本已删除": "이전 진행 상황을 Supabase로 옮겼고, 로컬 사본은 삭제했습니다",
+"没有找到旧版本地学习数据": "이전 로컬 학습 데이터를 찾지 못했습니다",
+"没有找到这个本地账户": "이 로컬 계정을 찾지 못했습니다",
+"请登录另一个账户": "다른 계정으로 로그인하세요",
+"迁移没有写入云端，本地数据仍然保留": "이전 데이터가 클라우드에 기록되지 않았습니다 — 로컬 데이터는 그대로입니다",
+"还没有足够的单词，先去上几节课": "단어가 아직 부족합니다 — 수업을 몇 개 먼저 하세요",
+"这个单元已经通过啦": "이 단원은 이미 통과했습니다",
+"难度已更新，下一节课生效": "난이도를 바꿨습니다 — 다음 수업부터 적용됩니다",
+"开始总复习": "전체 복습 시작",
+"约 2 分钟": "약 2분",
+"每轮总复习都会从 6 个单元各抽内容，大测试错题优先。": "매 복습은 6개 단원에서 골고루 뽑고, 종합 시험 오답을 먼저 냅니다.",
+"复习完成！": "복습 완료!",
+"至少 8 位": "8자 이상",
+"答对了！": "정답!",
+"漂亮！": "멋져요!",
+"就是它！": "바로 그거예요!",
+"再记一下": "다시 기억해요",
+"正确答案：": "정답: ",
+    "听发音，选出它的意思": "듣고 뜻 고르기",
+    "把词语排成正确的句子": "단어를 순서대로 배열하기",
+    "这个日语是什么意思？": "이 일본어는 무슨 뜻인가요?",
+    "这个词怎么读？": "이 단어는 어떻게 읽나요?",
+    "选择正确的日语说法": "올바른 일본어 표현 고르기",
+    "选词填空，补全句子": "빈칸에 알맞은 말 넣기",
+    "2–16 个字符，不能有空格": "2–16자, 공백 없이",
+    "30 节短课 · 随堂测试 · 单元小测 · 单词卡 · 场景化复习": "30개 짧은 수업 · 확인 퀴즈 · 단원 평가 · 단어 카드 · 상황별 복습",
+    "30 节课之后，用一次测试检验，再针对错题复习。": "30과를 마친 뒤 종합 시험으로 확인하고 틀린 부분을 복습합니다.",
+    "Supabase → Project Settings → API：复制 Project URL 与 publishable key（旧界面叫 anon / public）。这里只能放公开钥匙，绝不要填 service_role 或 secret key。": "Supabase → Project Settings → API에서 Project URL과 publishable key(예전 이름 anon / public)를 복사하세요. 여기에는 공개 키만 넣고 service_role이나 secret 키는 절대 넣지 마세요.",
+    "Supabase 云端": "Supabase 클라우드",
+    "XP 经验值": "XP 경험치",
+    "arigatō · 谢谢": "arigatō · 고마워",
+    "eyJhbGciOi… 或 sb_publishable_…": "eyJhbGciOi… 또는 sb_publishable_…",
+    "← 上一张": "← 이전",
+    "← 返回上一步": "← 이전 단계",
+    "一点点积累起来的标记。": "하나씩 쌓여 가는 표시들.",
+    "一直保持登录": "계속 로그인 상태 유지",
+    "下一张 →": "다음 →",
+    "下载当前账户的 JSON 备份。": "이 계정의 JSON 백업 다운로드.",
+    "不记录进度": "진도에 기록되지 않음",
+    "个人中心": "내 정보",
+    "个单词": "개 단어",
+    "中文": "중국어",
+    "主导航": "주 메뉴",
+    "你主要想在什么场景用日语？": "일본어를 주로 어디에 쓸 건가요?",
+    "你好，小明": "안녕, 小明",
+    "你现在的日语水平？": "지금 일본어 수준은?",
+    "你的昵称": "닉네임",
+    "值得再看的单词": "다시 볼 만한 단어",
+    "先回学习路径": "학습 경로로",
+    "先生": "선생님",
+    "全部单元": "전체 단원",
+    "再测一次": "다시 보기",
+    "再输入一次": "다시 입력",
+    "切换界面和释义语言，日语内容不变。": "화면과 뜻 언어를 바꿉니다. 일본어 내용은 그대로입니다.",
+    "切换账号": "계정 전환",
+    "创建账户": "계정 만들기",
+    "加入复习": "복습에 추가",
+    "单元": "단원",
+    "单元小测": "단원 평가",
+    "单词": "단어",
+    "单词卡": "단어 카드",
+    "只填一次": "한 번만 입력",
+    "只看未掌握": "Sólo 미숙달만",
+    "名前": "이름",
+    "场景词": "Tema 단어",
+    "处": "곳",
+    "复习": "복습",
+    "复习小课": "복습 수업",
+    "复习次数": "복습 횟수",
+    "复习覆盖范围": "복습 범위",
+    "大测试与总复习": "종합 시험과 총복습",
+    "大测试错题": "종합 시험 오답",
+    "天": "일",
+    "学习": "학습",
+    "学习场景": "Tema",
+    "学习次数": "학습 횟수",
+    "学习路径": "학습 경로",
+    "学习难度": "난이도",
+    "学过的单词": "학습한 단어",
+    "学过的单词都会自动收进这里。": "배운 단어는 자동으로 여기에 들어옵니다.",
+    "完成场景": "완료한 테마",
+    "完成课程": "완료한 수업",
+    "密码": "비밀번호",
+    "导出": "내보내기",
+    "导出学习数据": "학습 데이터 내보내기",
+    "小": "작은",
+    "小明": "학습자",
+    "小明（用它和密码登录，也是页面上显示的名字）": "학습자 (비밀번호와 함께 로그인하는 이름이며 화면에 표시됩니다)",
+    "已掌握": "숙달됨",
+    "已掌握单词": "숙달한 단어",
+    "已连接 Supabase：账号与学习进度保存在云端。": "Supabase 연결됨: 계정과 학습 진도는 클라우드에 저장됩니다.",
+    "底部导航": "하단 메뉴",
+    "影响提示多少和每节练习数量，可随时调整。": "힌트와 연습 문제 수에 영향을 줍니다. 언제든 바꿀 수 있습니다.",
+    "总复习": "총복습",
+    "想一个昵称，它就是你的账号。进度保存到云端。": "닉네임을 정하세요. 닉네임이 곧 계정입니다. 진도는 클라우드에 저장됩니다.",
+    "成就": "업적",
+    "我的": "내 정보",
+    "我的学习": "나의 학습",
+    "所有学习数据保存在 Supabase 云端。": "모든 학습 데이터는 Supabase 클라우드에 저장됩니다.",
+    "所有数据都属于当前账户，保存在 Supabase 云端。": "모든 데이터는 현재 계정에 속하며 Supabase 클라우드에 저장됩니다.",
+    "把日语学成习惯。": "일본어를 습관으로.",
+    "把薄弱的地方补上": "약한 부분 채우기",
+    "按正确率和最近表现挑出来的。": "정확도와 최근 성적을 기준으로 골랐습니다.",
+    "新单词": "새 단어",
+    "旅行 · 零基础": "여행 · 입문",
+    "旅行（场景决定附加词汇；更换场景需要重置计划，暂不提供）": "여행 (테마가 추가 단어를 정합니다. 테마 변경은 계획을 초기화해야 해서 아직 지원하지 않습니다)",
+    "日语小步": "Kotoba",
+    "昵称": "닉네임",
+    "昵称即账号，不需要邮箱；忘记密码只能重新注册。学习记录写入 Supabase 的 user_progress 表。": "닉네임이 곧 계정이며 이메일은 필요 없습니다. 비밀번호를 잊으면 다시 가입해야 합니다. 기록은 Supabase의 user_progress 표에 저장됩니다.",
+    "暂停": "일시정지",
+    "暂停并退出": "일시정지하고 나가기",
+    "标记已掌握": "숙달 표시",
+    "检查": "확인",
+    "欢迎回来": "다시 오셨네요",
+    "每天三分钟，": "하루 3분,",
+    "注册": "가입",
+    "注册并开始": "가입하고 시작",
+    "点击卡片 / 空格翻面": "카드를 탭하거나 스페이스로 뒤집기",
+    "点击播放 · 可再听一次": "눌러서 듣기 · 다시 들을 수 있어요",
+    "点选下方词语，按顺序组成句子": "아래 단어를 눌러 문장을 만드세요",
+    "用昵称和密码登录，不需要邮箱。": "닉네임과 비밀번호로 로그인합니다. 이메일은 필요 없습니다.",
+    "田中": "다나카",
+    "界面语言": "화면 언어",
+    "登录": "로그인",
+    "登录昵称": "로그인 닉네임",
+    "看看单词卡": "단어 카드 보기",
+    "确认密码": "비밀번호 확인",
+    "答题正确率": "정답률",
+    "继续": "계속",
+    "继续学习": "계속 학습",
+    "翻卡复习": "카드 뒤집어 복습",
+    "翻转卡片": "카드 뒤집기",
+    "记住它，等会儿会考到。": "기억하세요. 곧 문제로 나옵니다.",
+    "课程完成！": "수업 완료!",
+    "账户": "계정",
+    "账户与学习进度保存在 Supabase 云端；本机只缓存登录状态。": "계정과 학습 진도는 Supabase 클라우드에 저장되고, 기기에는 로그인 상태만 남습니다.",
+    "起步：发音与寒暄 · 点击卡片翻回正面": "발음과 인사 · 카드를 눌러 앞면으로",
+    "输入密码": "비밀번호 입력",
+    "返回": "뒤로",
+    "返回修改": "수정하러 가기",
+    "这些内容会在复习里优先出现。": "이 내용이 복습에서 우선 나옵니다.",
+    "进度会自动保存，下次登录继续。": "진도는 자동 저장되고 다음 로그인에 이어집니다.",
+    "连接 Supabase": "Supabase 연결",
+    "连接并测试": "연결하고 테스트",
+    "连续学习": "Série",
+    "连续学习天数": "연속 학습일",
+    "退出 / 切换账户": "로그아웃 / 계정 전환",
+    "退出登录": "로그아웃",
+    "选择对应的日语说法": "해당하는 일본어 고르기",
+    "重做随堂测试": "확인 퀴즈 다시 보기",
+    "错题": "오답",
+    "随堂测试": "확인 퀴즈",
+    "随堂测试差一点": "퀴즈가 조금 부족했어요",
+    "题目会换一批": "문제가 새로 나옵니다",
+    "＿＿": "＿＿",
+    "🔊 发音": "🔊 말해 보기",
+    "🔊 听发音": "🔊 듣기",
+    "三日连续": "3일 연속",
+    "五十词": "단어 50개",
+    "六单元全通": "6단원 모두",
+    "单元通关": "단원 통과",
+    "参加 30 课综合测试": "30과 종합 시험 보기",
+    "学过 50 个单词": "단어 50개 학습",
+    "完成任意一节课": "아무 수업이나 완료",
+    "完成大测试": "종합 시험 완료",
+    "第一课": "첫 수업",
+    "连续学习 3 天": "3일 연속 학습",
+    "通过一次单元小测": "단원 평가 통과",
+    "通过全部单元小测": "모든 단원 평가 통과",
+    "从问候和假名开始，罗马音全程提示，练习以选择为主。": "인사와 가나부터 시작해 로마자를 계속 표시하고 주로 선택 문제를 냅니다.",
+    "强化听辨、读音和造句，练习更多、节奏更快。": "듣기, 발음, 문장 만들기를 강화하고 연습량과 속도를 높입니다.",
+    "有一点基础": "조금 기초 있음",
+    "能简单交流": "간단한 대화 가능",
+    "认识假名，减少罗马音提示，加入读音和造句练习。": "가나를 알고 로마자 표시를 줄이며 읽기와 문장 만들기를 더합니다.",
+    "零基础": "입문",
+    "一个人生活、天气、打扫和散步，最贴近每天的表达。": "혼자 살기, 날씨, 청소, 산책 등 매일 쓰는 표현.",
+    "从喜欢的动画和角色出发，学更口语、更有情绪的日语。": "좋아하는 애니와 캐릭터에서 출발해 더 구어적이고 감정이 담긴 일본어를 배웁니다.",
+    "从拉面店到屋台，用日语点餐、问味道和预约座位。": "라멘집부터 노점까지 주문하고 맛을 묻고 예약합니다.",
+    "台词 · 声优 · 周边 · 圣地": "대사 · 성우 · 굿즈 · 성지",
+    "名片 · 会议 · 报价 · 出差": "명함 · 회의 · 견적 · 출장",
+    "商务": "비즈니스",
+    "天气 · 家务 · 散步 · 朋友": "날씨 · 집안일 · 산책 · 친구",
+    "把日语用在下一趟旅行里：车站、旅馆、餐厅和土特产店。": "다음 여행에서 써 보세요. 역, 여관, 식당, 특산품점.",
+    "教室、社团、食堂和考试，校园生活里最常用的表达。": "교실, 동아리, 급식, 시험 등 학교 생활 표현.",
+    "日常": "일상",
+    "校园": "학교",
+    "点餐 · 味道 · 市场 · 预约": "주문 · 맛 · 시장 · 예약",
+    "美食": "음식",
+    "职场里的礼貌表达：名片、会议、拜访客户和写邮件。": "직장 예절 표현: 명함, 회의, 고객 방문, 메일.",
+    "课堂 · 社团 · 食堂 · 考试": "수업 · 동아리 · 급식 · 시험",
+    "问路 · 酒店 · 点餐 · 购物": "길 묻기 · 호텔 · 주문 · 쇼핑",
+    "人际与情感": "인간관계와 감정",
+    "从第一句问候开始": "첫 인사부터",
+    "出行与地点": "이동과 장소",
+    "场景实战": "실전 상황",
+    "家人、朋友、邀请和心情": "가족, 친구, 초대, 기분",
+    "把 30 节课用到真实对话里": "30과를 실제 대화에 쓰기",
+    "把一天用日语过一遍": "하루를 일본어로",
+    "时间与日常": "시간과 일상",
+    "点单、结账、说味道": "주문, 결제, 맛 표현",
+    "购物与餐厅": "쇼핑과 식당",
+    "起步：发音与寒暄": "발음과 인사",
+    "问路、坐车、求助": "길 묻고, 타고, 도움 청하기",
+    "一天里最常用的寒暄": "하루 중 가장 자주 쓰는 인사",
+    "买衣服：尺寸、颜色、退货": "옷 사기: 사이즈, 색, 반품",
+    "介绍家人和朋友": "가족과 친구 소개",
+    "介绍自己，说出身份": "자기소개와 신분 말하기",
+    "借东西、等待、请求许可": "빌리고, 기다리고, 허락 구하기",
+    "发出邀请、接受或拒绝": "초대하고 수락하거나 거절하기",
+    "在便利店问支付方式": "편의점에서 결제 방법 묻기",
+    "在店里指东西、买东西": "매장에서 손가락으로 가리켜 사기",
+    "换乘、站台、晚点": "환승, 승강장, 지연",
+    "旅行中的动作：到达、出发、住宿、拍照": "여행 동작: 도착, 출발, 숙박, 사진",
+    "用形容词描述大小、贵贱和味道": "형용사로 크기, 가격, 맛 표현",
+    "用日语打招呼、道谢和道歉": "일본어로 인사, 감사, 사과",
+    "看菜单、点单、结账": "메뉴 보고 주문하고 결제",
+    "礼貌地请求、回应和道歉": "공손하게 요청하고 응답하고 사과",
+    "聊最近、工作、爱好，道别": "근황, 일, 취미를 나누고 작별 인사",
+    "认识常见食物，点数量": "흔한 음식과 개수 세기",
+    "认识餐桌和家里的常见名词": "식탁과 집의 기본 명사",
+    "说交通工具和上下车": "교통수단과 타고 내리기",
+    "说今天、明天和星期": "오늘, 내일, 요일",
+    "说出 1 到 5，点东西的数量": "1에서 5까지 세고 개수 주문",
+    "说出 6 到 10，问多少钱": "6에서 10까지 세고 가격 묻기",
+    "说味道和喜好": "맛과 취향 말하기",
+    "说开心、难过、累和担心": "기쁨, 슬픔, 피로, 걱정 말하기",
+    "说方向、远近": "방향과 거리 말하기",
+    "说时间和一天的时段": "시간과 때 말하기",
+    "说起床、睡觉、吃、喝、去、看": "일어나기, 자기, 먹기, 마시기, 가기, 보기",
+    "迷路、求助、请对方再说一次": "길 잃고 도움 청하고 다시 말해 달라기",
+    "酒店入住、退房、房间设施": "호텔 체크인, 체크아웃, 시설",
+    "问地点在哪里": "장소가 어디인지 묻기",
+    "listen": "듣기",
+    "一": "하나",
+    "一个": "하나 (개)",
+    "一起": "함께",
+    "七": "일곱",
+    "三": "셋",
+    "上司": "상사",
+    "上映": "상영",
+    "下车": "하차",
+    "不可以做…": "하면 안 되는 것…",
+    "不好意思／对不起": "미안합니다 / 실례합니다",
+    "不擅长／不喜欢": "잘 못함 / 싫어함",
+    "不／不是": "아니요 / 아님",
+    "两个人": "두 사람",
+    "乘坐": "탑승",
+    "九": "아홉",
+    "买": "사다",
+    "二": "둘",
+    "五": "다섯",
+    "今天": "오늘",
+    "会议": "회의",
+    "住宿": "숙박",
+    "体育馆": "체육관",
+    "作业": "숙제",
+    "你": "너",
+    "你好": "안녕하세요",
+    "使用": "사용",
+    "便利店": "편의점",
+    "便宜的": "싼",
+    "借入": "빌리다",
+    "借出": "빌려주다",
+    "免税": "면세",
+    "入住": "체크인",
+    "全部": "전부",
+    "八": "여덟",
+    "公交": "버스",
+    "公司": "회사",
+    "公园": "공원",
+    "六": "여섯",
+    "再一次": "다시 한 번",
+    "再来一碗": "한 그릇 더",
+    "再见": "안녕히",
+    "再／又": "또",
+    "几号站台": "몇 번 승강장",
+    "出发": "출발",
+    "出差": "출장",
+    "出租车": "택시",
+    "分": "분",
+    "到达": "도착",
+    "前": "앞",
+    "动漫": "애니",
+    "医院": "병원",
+    "十": "열",
+    "午饭": "점심",
+    "半": "반",
+    "卖完了": "매진",
+    "卡": "카드",
+    "厕所": "화장실",
+    "厨房": "주방",
+    "去": "가다",
+    "去吧": "갑시다",
+    "取消": "취소",
+    "可以做…": "할 수 있는 것…",
+    "右": "오른쪽",
+    "吃": "먹다",
+    "合同": "계약",
+    "同事": "동료",
+    "名字": "이름",
+    "名片": "명함",
+    "后": "뒤",
+    "周末": "주말",
+    "周边": "굿즈",
+    "味道": "맛",
+    "咖啡": "커피",
+    "咖喱": "카레",
+    "哥哥": "형 / 오빠",
+    "啤酒": "맥주",
+    "喜欢": "좋아하다",
+    "喝": "마시다",
+    "四": "넷",
+    "图书馆": "도서관",
+    "圣地": "성지",
+    "地图": "지도",
+    "声优": "성우",
+    "多少钱": "얼마",
+    "多谢款待": "잘 먹었습니다",
+    "多谢／你好（随意）": "고마워 / 안녕 (캐주얼)",
+    "大的": "큰",
+    "天妇罗": "덴푸라",
+    "天气": "날씨",
+    "套餐": "세트",
+    "女朋友": "여자친구",
+    "好吃的": "맛있는",
+    "姐姐": "누나 / 언니",
+    "学弟／学妹": "후배",
+    "学校": "학교",
+    "学生": "학생",
+    "学长／学姐": "선배",
+    "客户／合作方": "고객 / 협력사",
+    "家": "집",
+    "家人": "가족",
+    "对不起": "죄송합니다",
+    "寿司": "초밥",
+    "小卖部": "매점",
+    "小的": "작은",
+    "小票": "영수증",
+    "尺寸": "치수",
+    "展览会": "전시회",
+    "工作": "일",
+    "左": "왼쪽",
+    "市场": "시장",
+    "帮助": "도움",
+    "应援": "응원",
+    "店": "가게",
+    "座位": "자리",
+    "开心": "기쁜",
+    "当然": "물론",
+    "快乐": "행복한",
+    "急行": "급행",
+    "感想": "감상",
+    "慢慢地": "천천히",
+    "我": "나",
+    "我出门了": "다녀오겠습니다",
+    "我回来了": "다녀왔습니다",
+    "我开动了": "잘 먹겠습니다",
+    "截止日期": "마감일",
+    "房间": "방",
+    "打包／带走": "포장",
+    "打扫": "청소",
+    "护照": "여권",
+    "报价": "견적",
+    "担心": "걱정",
+    "拉面": "라멘",
+    "拍（照）": "(사진을) 찍다",
+    "拜托了": "부탁합니다",
+    "拜访": "방문",
+    "挑食": "편식",
+    "换乘": "환승",
+    "换钱": "환전",
+    "推荐": "추천",
+    "搬家": "이사",
+    "播出": "방영",
+    "收银台": "계산대",
+    "教室": "교실",
+    "散步": "산책",
+    "料理": "요리",
+    "旅行": "여행",
+    "旅行团": "투어",
+    "无线网络": "와이파이",
+    "日元": "엔",
+    "日式旅馆": "료칸",
+    "早上": "아침",
+    "早上好": "좋은 아침",
+    "早餐": "조식",
+    "早饭": "아침밥",
+    "明天": "내일",
+    "明白": "이해",
+    "星期一": "월요일",
+    "昨天": "어제",
+    "是（礼貌体）": "입니다 (정중)",
+    "是／好的": "네 / 알겠습니다",
+    "晚上": "저녁",
+    "晚上好": "좋은 저녁",
+    "晚安": "잘 자",
+    "晚点": "지연",
+    "景点": "관광지",
+    "最新一集": "최신 화",
+    "最近": "최근",
+    "有空": "시간 있음",
+    "朋友": "친구",
+    "本命／推的偶像": "최애",
+    "机场": "공항",
+    "母亲": "어머니",
+    "每天": "매일",
+    "每站停车": "각 역 정차",
+    "毕业": "졸업",
+    "水": "물",
+    "水（礼貌说法）": "물 (정중)",
+    "没关系": "괜찮습니다",
+    "洗衣服": "빨래",
+    "温泉": "온천",
+    "满座": "만석",
+    "点单": "주문",
+    "点（钟点）": "시",
+    "热的": "뜨거운",
+    "照片": "사진",
+    "爱好": "취미",
+    "父亲": "아버지",
+    "特产": "특산품",
+    "独居生活": "혼자 살기",
+    "现在": "지금",
+    "现金": "현금",
+    "甜的": "단",
+    "电影": "영화",
+    "电车": "전철",
+    "男朋友": "남자친구",
+    "盘子": "접시",
+    "直走": "직진",
+    "看": "보다",
+    "睡觉": "자다",
+    "社团活动": "동아리 활동",
+    "等": "기다리다",
+    "等待时间": "대기 시간",
+    "筷子": "젓가락",
+    "米饭／饭": "밥",
+    "精神好": "기운찬",
+    "累了": "피곤한",
+    "结账": "결제",
+    "老师": "선생님",
+    "考试": "시험",
+    "苦的": "쓴",
+    "茶": "차",
+    "菜单": "메뉴",
+    "行李": "짐",
+    "袋子": "봉지",
+    "观光": "관광",
+    "计划": "계획",
+    "试穿": "입어 보기",
+    "请": "부탁해요",
+    "请给我": "주세요",
+    "课": "수업",
+    "谢谢": "고마워",
+    "贵的／高的": "비싼 / 높은",
+    "资料": "자료",
+    "起床": "일어나기",
+    "路边摊": "노점",
+    "车票": "승차권",
+    "车站": "역",
+    "辛苦了": "수고했어요",
+    "辣的": "매운",
+    "近的": "가까운",
+    "这个": "이것",
+    "迷路": "길 잃다",
+    "退房": "체크아웃",
+    "退货": "반품",
+    "邀请": "초대",
+    "那个": "저것",
+    "酒店": "호텔",
+    "钥匙": "열쇠",
+    "附近／邻居": "근처 / 옆집",
+    "限定": "한정",
+    "难过": "슬픈",
+    "雨": "비",
+    "非常": "매우",
+    "面包": "빵",
+    "音乐": "음악",
+    "预约": "예약",
+    "颜色": "색",
+    "食堂": "급식실",
+    "食欲": "식욕",
+    "一起拍照吧。": "같이 사진 찍어요.",
+    "下个月搬家。": "다음 달에 이사합니다.",
+    "下周出差。": "다음 주에 출장합니다.",
+    "下次再见吧。": "다음에 또 봐요.",
+    "今天下雨。": "오늘은 비가 옵니다.",
+    "今天也辛苦了。": "오늘도 수고했어요.",
+    "今天非常开心。": "오늘 정말 기뻐요.",
+    "会议从三点开始。": "회의는 3시에 시작합니다.",
+    "作业很多。": "숙제가 많습니다.",
+    "你看最新一集了吗？": "최신 화 봤어요?",
+    "初次见面，我是公司的田中。": "처음 뵙겠습니다. 회사 다나카입니다.",
+    "初次见面，我是田中。": "처음 뵙겠습니다. 다나카입니다.",
+    "到车站怎么走？": "역까지 어떻게 갑니까?",
+    "可以拍照吗？": "사진 찍어도 되나요?",
+    "可以用卡支付吗？": "카드로 결제할 수 있나요?",
+    "可以试穿吗？": "입어 봐도 되나요?",
+    "吃早饭。": "아침을 먹습니다.",
+    "吃早饭了吗？": "아침 먹었어요?",
+    "合同截止日期是明天。": "계약 마감일은 내일입니다.",
+    "向上司汇报。": "상사에게 보고합니다.",
+    "和女朋友看电影。": "여자친구와 영화를 봅니다.",
+    "图书馆很安静。": "도서관은 조용합니다.",
+    "在公园散步。": "공원에서 산책합니다.",
+    "在家喝咖啡。": "집에서 커피를 마십니다.",
+    "在市场买东西。": "시장에서 장을 봅니다.",
+    "在食堂吃午饭。": "급식실에서 점심을 먹습니다.",
+    "坐电车。": "전철을 탑니다.",
+    "想预约两个人的座位。": "두 사람 자리를 예약하고 싶습니다.",
+    "我为推的偶像应援。": "최애를 응원합니다.",
+    "我买了限定周边。": "한정 굿즈를 샀습니다.",
+    "我喜欢甜的东西。": "단 것을 좋아합니다.",
+    "我喜欢辣的。": "매운 것을 좋아합니다.",
+    "我喜欢这部动漫。": "이 애니를 좋아합니다.",
+    "我想买特产。": "특산품을 사고 싶습니다.",
+    "我想去巡圣地。": "성지를 돌고 싶습니다.",
+    "我把报价发过去。": "견적을 보내겠습니다.",
+    "我是学生。": "저는 학생입니다.",
+    "我是来旅游的。": "관광하러 왔습니다.",
+    "打扫房间。": "방을 청소합니다.",
+    "找学长商量。": "선배와 상의합니다.",
+    "早上好，教室见。": "좋은 아침, 교실에서 봐요.",
+    "明天早上出发。": "내일 아침 출발합니다.",
+    "明天是星期一。": "내일은 월요일입니다.",
+    "有什么推荐？": "추천해 주실 게 있나요?",
+    "满座了，正在等位。": "만석이라 기다리는 중입니다.",
+    "独居生活很不容易。": "혼자 사는 건 힘듭니다.",
+    "现在是七点。": "지금은 7시입니다.",
+    "考试结束了。": "시험이 끝났습니다.",
+    "要一起去吗？": "같이 갈래요?",
+    "请借我一支笔。": "펜 하나 빌려 주세요.",
+    "请再说一次。": "다시 한 번 말해 주세요.",
+    "请在涩谷换乘。": "시부야에서 환승하세요.",
+    "请直走。": "직진해 주세요.",
+    "请给我一杯咖啡。": "커피 한 잔 주세요.",
+    "请给我三个苹果。": "사과 세 개 주세요.",
+    "请给我两个寿司。": "초밥 두 개 주세요.",
+    "请给我筷子。": "젓가락 주세요.",
+    "请给我这个。": "이거 주세요.",
+    "请说说你的感想。": "감상을 말해 주세요.",
+    "车站在哪里？": "역이 어디에 있나요?",
+    "这个可以免税吗？": "이거 면세 되나요?",
+    "这个多少钱？": "이거 얼마예요?",
+    "这个蛋糕很好吃。": "이 케이크는 맛있습니다.",
+    "这是我的朋友。": "제 친구입니다.",
+    "这道菜很好吃。": "이 요리는 맛있습니다.",
+    "麻烦办理入住。": "체크인 부탁드립니다.",
+    "餐厅预约、座位、打包": "예약, 자리, 포장",
+    "场景决定附加词汇；更换场景需要重置计划，暂不提供": "테마가 추가 단어를 정합니다. 테마를 바꾸려면 계획을 초기화해야 해서 아직 지원하지 않습니다",
+    "用它和密码登录，也是页面上显示的名字": "비밀번호와 함께 로그인하며 화면에 표시되는 이름입니다",
+    "30 节课 / 6 次单元小测 / 1 次大测试 / 总复习": "30과 / 단원 평가 6회 / 종합 시험 1회 / 총복습",
+    "本次可以接着学，关掉页面就重来": "이번 화면에서는 이어서 할 수 있고, 페이지를 닫으면 처음부터입니다",
+    "点击卡片翻回正面": "카드를 눌러 앞면으로",
+    "已加入重点复习": "중점 복습에 추가됨",
+    "已标记掌握": "숙달로 표시됨",
+    "未选择场景": "테마 없음",
+    "未选择难度": "난이도 없음",
+    "未选择": "미설정",
+    "学习者": "학습자"
+  },
+  es: {
+"先完成前一节课，解锁这一课": "Termina la lección anterior para desbloquear esta",
+"先完成大测试": "Termina primero el examen final",
+"先完成本单元的 5 节课": "Termina primero las 5 lecciones de esta unidad",
+"先通过全部 6 个单元小测": "Aprueba primero los seis exámenes de unidad",
+"学习数据已导出": "Datos exportados",
+"学习计划已生成，开始第 1 课吧": "Tu plan está listo: empieza por la lección 1",
+"完成大测试后开放总复习": "El repaso completo se abre tras el examen final",
+"已连接 Supabase，可以注册或登录了": "Supabase conectado: ya puedes registrarte o entrar",
+"当前浏览器不支持语音朗读": "Este navegador no reproduce voz",
+"旧进度已迁移到 Supabase，本地副本已删除": "Progreso antiguo movido a Supabase; la copia local se borró",
+"没有找到旧版本地学习数据": "No se encontraron datos locales antiguos",
+"没有找到这个本地账户": "No se encontró esa cuenta local",
+"请登录另一个账户": "Inicia sesión con otra cuenta",
+"迁移没有写入云端，本地数据仍然保留": "La migración no llegó a la nube: los datos locales siguen aquí",
+"还没有足够的单词，先去上几节课": "Aún no hay palabras suficientes: haz algunas lecciones",
+"这个单元已经通过啦": "Esta unidad ya está aprobada",
+"难度已更新，下一节课生效": "Nivel actualizado: se aplica desde la próxima lección",
+"开始总复习": "Empezar repaso completo",
+"约 2 分钟": "unos 2 min",
+"每轮总复习都会从 6 个单元各抽内容，大测试错题优先。": "Cada repaso toma de las seis unidades, primero los fallos del examen final.",
+"复习完成！": "¡Repaso completado!",
+"至少 8 位": "al menos 8 caracteres",
+"答对了！": "¡Correcto!",
+"漂亮！": "¡Muy bien!",
+"就是它！": "¡Eso es!",
+"再记一下": "Casi — recuérdalo",
+"正确答案：": "Respuesta correcta: ",
+    "听发音，选出它的意思": "Escucha y elige el significado",
+    "把词语排成正确的句子": "Ordena las palabras",
+    "这个日语是什么意思？": "¿Qué significa este japonés?",
+    "这个词怎么读？": "¿Cómo se lee esta palabra?",
+    "选择正确的日语说法": "Elige la expresión japonesa correcta",
+    "选词填空，补全句子": "Completa la frase con la palabra correcta",
+    "2–16 个字符，不能有空格": "2–16 caracteres, sin espacios",
+    "30 节短课 · 随堂测试 · 单元小测 · 单词卡 · 场景化复习": "30 lecciones cortas · pruebas · exámenes de unidad · tarjetas · repaso temático",
+    "30 节课之后，用一次测试检验，再针对错题复习。": "Tras 30 lecciones, un examen final y repaso de los errores.",
+    "Supabase → Project Settings → API：复制 Project URL 与 publishable key（旧界面叫 anon / public）。这里只能放公开钥匙，绝不要填 service_role 或 secret key。": "Supabase → Project Settings → API: copia la URL del proyecto y la clave publishable (antes llamada anon / public). Solo claves públicas, nunca service_role ni secret.",
+    "Supabase 云端": "Supabase en la nube",
+    "XP 经验值": "XP",
+    "arigatō · 谢谢": "arigatō · gracias",
+    "eyJhbGciOi… 或 sb_publishable_…": "eyJhbGciOi… o sb_publishable_…",
+    "← 上一张": "← Anterior",
+    "← 返回上一步": "← Volver",
+    "一点点积累起来的标记。": "Pequeñas marcas que vas acumulando.",
+    "一直保持登录": "Seguir conectado",
+    "下一张 →": "Siguiente →",
+    "下载当前账户的 JSON 备份。": "Descarga una copia JSON de esta cuenta.",
+    "不记录进度": "No cuenta para el progreso",
+    "个人中心": "Perfil",
+    "个单词": "palabras",
+    "中文": "Chino",
+    "主导航": "Navegación principal",
+    "你主要想在什么场景用日语？": "¿Dónde vas a usar el japonés?",
+    "你好，小明": "Hola, 小明",
+    "你现在的日语水平？": "¿Cuál es tu nivel de japonés?",
+    "你的昵称": "Tu apodo",
+    "值得再看的单词": "Palabras que vale repasar",
+    "先回学习路径": "Volver al itinerario",
+    "先生": "profesor",
+    "全部单元": "Todas las unidades",
+    "再测一次": "Repetir",
+    "再输入一次": "Repítela",
+    "切换界面和释义语言，日语内容不变。": "Cambia el idioma de la interfaz y de los significados; el japonés no cambia.",
+    "切换账号": "Cambiar de cuenta",
+    "创建账户": "Crear cuenta",
+    "加入复习": "Añadir al repaso",
+    "单元": "Unidad",
+    "单元小测": "Examen de unidad",
+    "单词": "Palabras",
+    "单词卡": "Tarjetas",
+    "只填一次": "Rellenar una vez",
+    "只看未掌握": "Solo no dominadas",
+    "名前": "nombre",
+    "场景词": "Palabra del tema",
+    "处": "puntos",
+    "复习": "Repaso",
+    "复习小课": "Lección de repaso",
+    "复习次数": "Sesiones de repaso",
+    "复习覆盖范围": "Cobertura del repaso",
+    "大测试与总复习": "Examen final y repaso general",
+    "大测试错题": "Errores del examen final",
+    "天": "días",
+    "学习": "Aprender",
+    "学习场景": "Tema",
+    "学习次数": "Sesiones",
+    "学习路径": "Itinerario",
+    "学习难度": "Dificultad",
+    "学过的单词": "Palabras aprendidas",
+    "学过的单词都会自动收进这里。": "Cada palabra que aprendes aparece aquí.",
+    "完成场景": "Temas completados",
+    "完成课程": "Lecciones completadas",
+    "密码": "Contraseña",
+    "导出": "Exportar",
+    "导出学习数据": "Exportar datos",
+    "小": "pequeño",
+    "小明": "Estudiante",
+    "小明（用它和密码登录，也是页面上显示的名字）": "Estudiante (úsalo con tu contraseña; también es el nombre visible)",
+    "已掌握": "Dominadas",
+    "已掌握单词": "Palabras dominadas",
+    "已连接 Supabase：账号与学习进度保存在云端。": "Conectado a Supabase: cuentas y progreso en la nube.",
+    "底部导航": "Navegación inferior",
+    "影响提示多少和每节练习数量，可随时调整。": "Ajusta cuántas pistas y ejercicios recibes; puedes cambiarlo cuando quieras.",
+    "总复习": "Repaso general",
+    "想一个昵称，它就是你的账号。进度保存到云端。": "Elige un apodo: ese será tu cuenta. El progreso se guarda en la nube.",
+    "成就": "Logros",
+    "我的": "Yo",
+    "我的学习": "Mi aprendizaje",
+    "所有学习数据保存在 Supabase 云端。": "Todos los datos están en Supabase.",
+    "所有数据都属于当前账户，保存在 Supabase 云端。": "Todos los datos son de esta cuenta y se guardan en Supabase.",
+    "把日语学成习惯。": "Haz del japonés un hábito.",
+    "把薄弱的地方补上": "Refuerza lo débil",
+    "按正确率和最近表现挑出来的。": "Elegidas por precisión y rendimiento reciente.",
+    "新单词": "Palabra nueva",
+    "旅行 · 零基础": "Viaje · Principiante",
+    "旅行（场景决定附加词汇；更换场景需要重置计划，暂不提供）": "Viaje (el tema añade palabras; cambiarlo reiniciaría el plan, aún no disponible)",
+    "日语小步": "Kotoba",
+    "昵称": "Apodo",
+    "昵称即账号，不需要邮箱；忘记密码只能重新注册。学习记录写入 Supabase 的 user_progress 表。": "El apodo es tu cuenta, sin correo. Si olvidas la contraseña, tendrás que registrarte de nuevo. Los datos van a la tabla user_progress de Supabase.",
+    "暂停": "Pausar",
+    "暂停并退出": "Pausar y salir",
+    "标记已掌握": "Marcar como dominada",
+    "检查": "Comprobar",
+    "欢迎回来": "Bienvenido",
+    "每天三分钟，": "Tres minutos al día,",
+    "注册": "Registrarse",
+    "注册并开始": "Registrarse y empezar",
+    "点击卡片 / 空格翻面": "Toca la tarjeta / barra espaciadora para girar",
+    "点击播放 · 可再听一次": "Toca para escuchar · puedes repetir",
+    "点选下方词语，按顺序组成句子": "Toca las palabras de abajo para formar la frase",
+    "用昵称和密码登录，不需要邮箱。": "Entra con tu apodo y contraseña, sin correo.",
+    "田中": "Tanaka",
+    "界面语言": "Idioma de la interfaz",
+    "登录": "Entrar",
+    "登录昵称": "Apodo de acceso",
+    "看看单词卡": "Ver las tarjetas",
+    "确认密码": "Confirmar contraseña",
+    "答题正确率": "Precisión",
+    "继续": "Continuar",
+    "继续学习": "Seguir aprendiendo",
+    "翻卡复习": "Voltea para repasar",
+    "翻转卡片": "Girar la tarjeta",
+    "记住它，等会儿会考到。": "Recuérdala: te la preguntaré luego.",
+    "课程完成！": "¡Lección completada!",
+    "账户": "Cuenta",
+    "账户与学习进度保存在 Supabase 云端；本机只缓存登录状态。": "Cuentas y progreso se guardan en Supabase; el equipo solo cachea la sesión.",
+    "起步：发音与寒暄 · 点击卡片翻回正面": "Sonidos y saludos · toca la tarjeta para volver",
+    "输入密码": "Introduce la contraseña",
+    "返回": "Volver",
+    "返回修改": "Volver a editar",
+    "这些内容会在复习里优先出现。": "Esto aparece primero en el repaso.",
+    "进度会自动保存，下次登录继续。": "El progreso se guarda solo; sigue la próxima vez.",
+    "连接 Supabase": "Conectar Supabase",
+    "连接并测试": "Conectar y probar",
+    "连续学习": "Racha",
+    "连续学习天数": "Días de racha",
+    "退出 / 切换账户": "Salir / cambiar de cuenta",
+    "退出登录": "Cerrar sesión",
+    "选择对应的日语说法": "Elige la forma japonesa",
+    "重做随堂测试": "Repetir la prueba",
+    "错题": "Errores",
+    "随堂测试": "Prueba",
+    "随堂测试差一点": "Casi pasaste la prueba",
+    "题目会换一批": "Las preguntas cambiarán",
+    "＿＿": "＿＿",
+    "🔊 发音": "🔊 Pronunciar",
+    "🔊 听发音": "🔊 Escuchar",
+    "三日连续": "Racha de 3 días",
+    "五十词": "Cincuenta palabras",
+    "六单元全通": "Las seis unidades",
+    "单元通关": "Unidad superada",
+    "参加 30 课综合测试": "Hacer el examen final de 30 lecciones",
+    "学过 50 个单词": "Aprender 50 palabras",
+    "完成任意一节课": "Terminar cualquier lección",
+    "完成大测试": "Completar el examen final",
+    "第一课": "Primera lección",
+    "连续学习 3 天": "Estudiar 3 días seguidos",
+    "通过一次单元小测": "Aprobar un examen de unidad",
+    "通过全部单元小测": "Aprobar todos los exámenes",
+    "从问候和假名开始，罗马音全程提示，练习以选择为主。": "Empieza con saludos y kana, romanización siempre visible y sobre todo opción múltiple.",
+    "强化听辨、读音和造句，练习更多、节奏更快。": "Más escucha, lectura y construcción de frases; más práctica y ritmo.",
+    "有一点基础": "Algo de base",
+    "能简单交流": "Conversación sencilla",
+    "认识假名，减少罗马音提示，加入读音和造句练习。": "Conoce kana, menos romanización, añade lectura y frases.",
+    "零基础": "Principiante",
+    "一个人生活、天气、打扫和散步，最贴近每天的表达。": "Vivir solo, tiempo, limpieza y paseos: lo más cotidiano.",
+    "从喜欢的动画和角色出发，学更口语、更有情绪的日语。": "Parte de tus animes y personajes favoritos para un japonés más coloquial y emotivo.",
+    "从拉面店到屋台，用日语点餐、问味道和预约座位。": "De la ramen a los puestos callejeros: pedir, preguntar sabores, reservar.",
+    "台词 · 声优 · 周边 · 圣地": "Frases · seiyū · merchandising · lugares míticos",
+    "名片 · 会议 · 报价 · 出差": "Tarjetas · reuniones · presupuestos · viajes",
+    "商务": "Negocios",
+    "天气 · 家务 · 散步 · 朋友": "Tiempo · tareas · paseos · amigos",
+    "把日语用在下一趟旅行里：车站、旅馆、餐厅和土特产店。": "Usa el japonés en tu próximo viaje: estaciones, posadas, restaurantes y tiendas.",
+    "教室、社团、食堂和考试，校园生活里最常用的表达。": "Aulas, clubs, comedor y exámenes: lo básico del campus.",
+    "日常": "Cotidiano",
+    "校园": "Escuela",
+    "点餐 · 味道 · 市场 · 预约": "Pedir · sabor · mercados · reservas",
+    "美食": "Comida",
+    "职场里的礼貌表达：名片、会议、拜访客户和写邮件。": "Lenguaje cortés en el trabajo: tarjetas, reuniones, visitas y correos.",
+    "课堂 · 社团 · 食堂 · 考试": "Clases · clubs · comedor · exámenes",
+    "问路 · 酒店 · 点餐 · 购物": "Direcciones · hotel · pedir · compras",
+    "人际与情感": "Personas y emociones",
+    "从第一句问候开始": "Desde el primer saludo",
+    "出行与地点": "Moverse y lugares",
+    "场景实战": "En situación real",
+    "家人、朋友、邀请和心情": "Familia, amigos, invitaciones y ánimo",
+    "把 30 节课用到真实对话里": "Usar las 30 lecciones en conversación real",
+    "把一天用日语过一遍": "Un día entero en japonés",
+    "时间与日常": "Tiempo y vida diaria",
+    "点单、结账、说味道": "Pedir, pagar, describir sabores",
+    "购物与餐厅": "Compras y restaurantes",
+    "起步：发音与寒暄": "Sonidos y saludos",
+    "问路、坐车、求助": "Preguntar el camino, viajar, pedir ayuda",
+    "一天里最常用的寒暄": "Los saludos de cada día",
+    "买衣服：尺寸、颜色、退货": "Comprar ropa: talla, color, devoluciones",
+    "介绍家人和朋友": "Presentar familia y amigos",
+    "介绍自己，说出身份": "Presentarte y decir quién eres",
+    "借东西、等待、请求许可": "Pedir prestado, esperar, pedir permiso",
+    "发出邀请、接受或拒绝": "Invitar, aceptar o rechazar",
+    "在便利店问支付方式": "Preguntar cómo pagar en la tienda",
+    "在店里指东西、买东西": "Señalar y comprar en la tienda",
+    "换乘、站台、晚点": "Transbordos, andenes, retrasos",
+    "旅行中的动作：到达、出发、住宿、拍照": "Acciones de viaje: llegar, salir, alojarse, fotografiar",
+    "用形容词描述大小、贵贱和味道": "Describir tamaño, precio y sabor",
+    "用日语打招呼、道谢和道歉": "Saludar, agradecer y disculparse",
+    "看菜单、点单、结账": "Leer el menú, pedir, pagar",
+    "礼貌地请求、回应和道歉": "Pedir, responder y disculparse con cortesía",
+    "聊最近、工作、爱好，道别": "Hablar de lo reciente, trabajo, aficiones y despedirse",
+    "认识常见食物，点数量": "Conocer comidas y cantidades",
+    "认识餐桌和家里的常见名词": "Palabras de mesa y casa",
+    "说交通工具和上下车": "Transportes, subir y bajar",
+    "说今天、明天和星期": "Hoy, mañana y los días",
+    "说出 1 到 5，点东西的数量": "Contar del 1 al 5 y pedir cantidades",
+    "说出 6 到 10，问多少钱": "Contar del 6 al 10 y preguntar el precio",
+    "说味道和喜好": "Hablar de sabores y gustos",
+    "说开心、难过、累和担心": "Decir alegre, triste, cansado y preocupado",
+    "说方向、远近": "Direcciones, cerca y lejos",
+    "说时间和一天的时段": "Decir la hora y momentos",
+    "说起床、睡觉、吃、喝、去、看": "Levantarse, dormir, comer, beber, ir, ver",
+    "迷路、求助、请对方再说一次": "Perderse, pedir ayuda, pedir que repitan",
+    "酒店入住、退房、房间设施": "Entrada, salida y servicios del hotel",
+    "问地点在哪里": "Preguntar dónde está un lugar",
+    "listen": "escuchar",
+    "一": "uno",
+    "一个": "uno (objeto)",
+    "一起": "juntos",
+    "七": "siete",
+    "三": "tres",
+    "上司": "jefe",
+    "上映": "estreno",
+    "下车": "bajarse",
+    "不可以做…": "no se puede…",
+    "不好意思／对不起": "lo siento / disculpe",
+    "不擅长／不喜欢": "no se me da / no me gusta",
+    "不／不是": "no / no es",
+    "两个人": "dos personas",
+    "乘坐": "montar",
+    "九": "nueve",
+    "买": "comprar",
+    "二": "dos",
+    "五": "cinco",
+    "今天": "hoy",
+    "会议": "reunión",
+    "住宿": "alojamiento",
+    "体育馆": "gimnasio",
+    "作业": "tareas",
+    "你": "tú",
+    "你好": "hola",
+    "使用": "usar",
+    "便利店": "tienda de conveniencia",
+    "便宜的": "barato",
+    "借入": "tomar prestado",
+    "借出": "prestar",
+    "免税": "libre de impuestos",
+    "入住": "registrarse",
+    "全部": "todo",
+    "八": "ocho",
+    "公交": "autobús",
+    "公司": "empresa",
+    "公园": "parque",
+    "六": "seis",
+    "再一次": "otra vez",
+    "再来一碗": "otro cuenco",
+    "再见": "adiós",
+    "再／又": "otra vez",
+    "几号站台": "qué andén",
+    "出发": "salida",
+    "出差": "viaje de trabajo",
+    "出租车": "taxi",
+    "分": "minuto",
+    "到达": "llegada",
+    "前": "antes",
+    "动漫": "anime",
+    "医院": "hospital",
+    "十": "diez",
+    "午饭": "almuerzo",
+    "半": "medio",
+    "卖完了": "agotado",
+    "卡": "tarjeta",
+    "厕所": "aseo",
+    "厨房": "cocina",
+    "去": "ir",
+    "去吧": "vamos",
+    "取消": "cancelar",
+    "可以做…": "se puede…",
+    "右": "derecha",
+    "吃": "comer",
+    "合同": "contrato",
+    "同事": "colega",
+    "名字": "nombre",
+    "名片": "tarjeta de visita",
+    "后": "después",
+    "周末": "fin de semana",
+    "周边": "merchandising",
+    "味道": "sabor",
+    "咖啡": "café",
+    "咖喱": "curry",
+    "哥哥": "hermano mayor",
+    "啤酒": "cerveza",
+    "喜欢": "gustar",
+    "喝": "beber",
+    "四": "cuatro",
+    "图书馆": "biblioteca",
+    "圣地": "lugar mítico",
+    "地图": "mapa",
+    "声优": "seiyū",
+    "多少钱": "cuánto",
+    "多谢款待": "gracias por la comida",
+    "多谢／你好（随意）": "gracias / hola (informal)",
+    "大的": "grande",
+    "天妇罗": "tempura",
+    "天气": "tiempo",
+    "套餐": "set",
+    "女朋友": "novia",
+    "好吃的": "delicioso",
+    "姐姐": "hermana mayor",
+    "学弟／学妹": "estudiante menor",
+    "学校": "escuela",
+    "学生": "estudiante",
+    "学长／学姐": "estudiante mayor",
+    "客户／合作方": "cliente / socio",
+    "家": "casa",
+    "家人": "familia",
+    "对不起": "lo siento",
+    "寿司": "sushi",
+    "小卖部": "tienda escolar",
+    "小的": "pequeño",
+    "小票": "recibo",
+    "尺寸": "talla",
+    "展览会": "exposición",
+    "工作": "trabajo",
+    "左": "izquierda",
+    "市场": "mercado",
+    "帮助": "ayuda",
+    "应援": "apoyo",
+    "店": "tienda",
+    "座位": "asiento",
+    "开心": "feliz",
+    "当然": "claro",
+    "快乐": "feliz",
+    "急行": "exprés",
+    "感想": "impresión",
+    "慢慢地": "despacio",
+    "我": "yo",
+    "我出门了": "me voy",
+    "我回来了": "ya volví",
+    "我开动了": "buen provecho",
+    "截止日期": "fecha límite",
+    "房间": "habitación",
+    "打包／带走": "para llevar",
+    "打扫": "limpiar",
+    "护照": "pasaporte",
+    "报价": "presupuesto",
+    "担心": "preocupación",
+    "拉面": "ramen",
+    "拍（照）": "(hacer) fotos",
+    "拜托了": "por favor",
+    "拜访": "visita",
+    "挑食": "quisquilloso",
+    "换乘": "transbordo",
+    "换钱": "cambiar dinero",
+    "推荐": "recomendar",
+    "搬家": "mudarse",
+    "播出": "emisión",
+    "收银台": "caja",
+    "教室": "aula",
+    "散步": "paseo",
+    "料理": "cocina",
+    "旅行": "viaje",
+    "旅行团": "grupo turístico",
+    "无线网络": "wifi",
+    "日元": "yen",
+    "日式旅馆": "ryokan",
+    "早上": "mañana",
+    "早上好": "Buenos días",
+    "早餐": "desayuno",
+    "早饭": "desayuno",
+    "明天": "mañana",
+    "明白": "entender",
+    "星期一": "lunes",
+    "昨天": "ayer",
+    "是（礼貌体）": "ser (cortés)",
+    "是／好的": "sí / vale",
+    "晚上": "noche",
+    "晚上好": "Buenas tardes",
+    "晚安": "buenas noches",
+    "晚点": "retraso",
+    "景点": "lugar turístico",
+    "最新一集": "último episodio",
+    "最近": "últimamente",
+    "有空": "libre",
+    "朋友": "amigo",
+    "本命／推的偶像": "idol favorito",
+    "机场": "aeropuerto",
+    "母亲": "madre",
+    "每天": "cada día",
+    "每站停车": "para en todas",
+    "毕业": "graduarse",
+    "水": "agua",
+    "水（礼貌说法）": "agua (cortés)",
+    "没关系": "no pasa nada",
+    "洗衣服": "lavar ropa",
+    "温泉": "aguas termales",
+    "满座": "lleno",
+    "点单": "pedir",
+    "点（钟点）": "hora",
+    "热的": "caliente",
+    "照片": "foto",
+    "爱好": "afición",
+    "父亲": "padre",
+    "特产": "souvenir",
+    "独居生活": "vivir solo",
+    "现在": "ahora",
+    "现金": "efectivo",
+    "甜的": "dulce",
+    "电影": "película",
+    "电车": "tren",
+    "男朋友": "novio",
+    "盘子": "plato",
+    "直走": "todo recto",
+    "看": "ver",
+    "睡觉": "dormir",
+    "社团活动": "actividad de club",
+    "等": "esperar",
+    "等待时间": "tiempo de espera",
+    "筷子": "palillos",
+    "米饭／饭": "arroz / comida",
+    "精神好": "con energía",
+    "累了": "cansado",
+    "结账": "pagar",
+    "老师": "profesor",
+    "考试": "examen",
+    "苦的": "amargo",
+    "茶": "té",
+    "菜单": "menú",
+    "行李": "equipaje",
+    "袋子": "bolsa",
+    "观光": "turismo",
+    "计划": "plan",
+    "试穿": "probarse",
+    "请": "por favor",
+    "请给我": "deme por favor",
+    "课": "lección",
+    "谢谢": "gracias",
+    "贵的／高的": "caro / alto",
+    "资料": "documentos",
+    "起床": "levantarse",
+    "路边摊": "puesto callejero",
+    "车票": "billete",
+    "车站": "estación",
+    "辛苦了": "buen trabajo",
+    "辣的": "picante",
+    "近的": "cercano",
+    "这个": "este",
+    "迷路": "perderse",
+    "退房": "salir del hotel",
+    "退货": "devolver",
+    "邀请": "invitar",
+    "那个": "ese",
+    "酒店": "hotel",
+    "钥匙": "llave",
+    "附近／邻居": "cerca / vecino",
+    "限定": "limitado",
+    "难过": "triste",
+    "雨": "lluvia",
+    "非常": "muy",
+    "面包": "pan",
+    "音乐": "música",
+    "预约": "reserva",
+    "颜色": "color",
+    "食堂": "comedor",
+    "食欲": "apetito",
+    "一起拍照吧。": "Hagamos una foto juntos.",
+    "下个月搬家。": "Me mudaré el mes que viene.",
+    "下周出差。": "Viajo por trabajo la semana que viene.",
+    "下次再见吧。": "Hasta la próxima.",
+    "今天下雨。": "Hoy llueve.",
+    "今天也辛苦了。": "Buen trabajo también hoy.",
+    "今天非常开心。": "Hoy estoy muy feliz.",
+    "会议从三点开始。": "La reunión empieza a las tres.",
+    "作业很多。": "Hay muchos deberes.",
+    "你看最新一集了吗？": "¿Viste el último episodio?",
+    "初次见面，我是公司的田中。": "Encantado, soy Tanaka de la empresa.",
+    "初次见面，我是田中。": "Encantado, soy Tanaka.",
+    "到车站怎么走？": "¿Cómo voy a la estación?",
+    "可以拍照吗？": "¿Puedo hacer fotos?",
+    "可以用卡支付吗？": "¿Puedo pagar con tarjeta?",
+    "可以试穿吗？": "¿Puedo probármelo?",
+    "吃早饭。": "Desayuno.",
+    "吃早饭了吗？": "¿Desayunaste?",
+    "合同截止日期是明天。": "La fecha límite del contrato es mañana.",
+    "向上司汇报。": "Se lo reporto a mi jefe.",
+    "和女朋友看电影。": "Veo una película con mi novia.",
+    "图书馆很安静。": "La biblioteca es silenciosa.",
+    "在公园散步。": "Paseo por el parque.",
+    "在家喝咖啡。": "Bebo café en casa.",
+    "在市场买东西。": "Compro en el mercado.",
+    "在食堂吃午饭。": "Almuerzo en el comedor.",
+    "坐电车。": "Tomo el tren.",
+    "想预约两个人的座位。": "Quiero reservar para dos personas.",
+    "我为推的偶像应援。": "Apoyo a mi idol favorito.",
+    "我买了限定周边。": "Compré merchandising limitado.",
+    "我喜欢甜的东西。": "Me gustan las cosas dulces.",
+    "我喜欢辣的。": "Me gusta lo picante.",
+    "我喜欢这部动漫。": "Me gusta este anime.",
+    "我想买特产。": "Quiero comprar souvenirs.",
+    "我想去巡圣地。": "Quiero visitar los lugares míticos.",
+    "我把报价发过去。": "Enviaré el presupuesto.",
+    "我是学生。": "Soy estudiante.",
+    "我是来旅游的。": "Vengo de turismo.",
+    "打扫房间。": "Limpio la habitación.",
+    "找学长商量。": "Consulto con mi senior.",
+    "早上好，教室见。": "Buenos días, nos vemos en clase.",
+    "明天早上出发。": "Salgo mañana por la mañana.",
+    "明天是星期一。": "Mañana es lunes.",
+    "有什么推荐？": "¿Qué me recomienda?",
+    "满座了，正在等位。": "Está lleno, estamos esperando.",
+    "独居生活很不容易。": "Vivir solo es duro.",
+    "现在是七点。": "Son las siete.",
+    "考试结束了。": "El examen terminó.",
+    "要一起去吗？": "¿Quieres venir?",
+    "请借我一支笔。": "Préstame un bolígrafo.",
+    "请再说一次。": "Repítalo, por favor.",
+    "请在涩谷换乘。": "Haga transbordo en Shibuya.",
+    "请直走。": "Siga recto, por favor.",
+    "请给我一杯咖啡。": "Un café, por favor.",
+    "请给我三个苹果。": "Tres manzanas, por favor.",
+    "请给我两个寿司。": "Dos sushi, por favor.",
+    "请给我筷子。": "Palillos, por favor.",
+    "请给我这个。": "Este, por favor.",
+    "请说说你的感想。": "Cuéntame tu impresión.",
+    "车站在哪里？": "¿Dónde está la estación?",
+    "这个可以免税吗？": "¿Esto está libre de impuestos?",
+    "这个多少钱？": "¿Cuánto cuesta esto?",
+    "这个蛋糕很好吃。": "Este pastel está delicioso.",
+    "这是我的朋友。": "Este es mi amigo.",
+    "这道菜很好吃。": "Este plato está delicioso.",
+    "麻烦办理入住。": "Quisiera registrarme.",
+    "餐厅预约、座位、打包": "Reservar, asientos, para llevar",
+    "场景决定附加词汇；更换场景需要重置计划，暂不提供": "el tema decide las palabras extra; cambiarlo reiniciaría el plan, aún no disponible",
+    "用它和密码登录，也是页面上显示的名字": "úsalo con tu contraseña; también es el nombre visible",
+    "30 节课 / 6 次单元小测 / 1 次大测试 / 总复习": "30 lecciones / 6 exámenes de unidad / 1 examen final / repaso general",
+    "本次可以接着学，关掉页面就重来": "puedes seguir en esta sesión; al cerrar la página empieza de cero",
+    "点击卡片翻回正面": "toca la tarjeta para volver",
+    "已加入重点复习": "añadido al repaso prioritario",
+    "已标记掌握": "marcado como dominado",
+    "未选择场景": "sin tema",
+    "未选择难度": "sin nivel",
+    "未选择": "sin definir",
+    "学习者": "estudiante"
+  }
+};
+
+const I18N_PATTERNS_RAW = {"en": [["^第 (\\d+) 课$", "Lesson $1"], ["^第 (\\d+) 单元$", "Unit $1"], ["^第 (\\d+) 步$", "Step $1"], ["^停在第 (\\d+) / (\\d+) 步$", "Stopped at step $1 of $2"], ["^加入于 (.+)$", "Joined $1"], ["^连续学习 (\\d+) 天$", "$1-day streak"], ["^已完成 (\\d+)/30 课$", "$1/30 lessons done"], ["^(\\d+)/30 课$", "$1/30 lessons"], ["^全部已掌握 (\\d+) 个$", "all $1 mastered"], ["^大测试得分（(\\d+)%）$", "Final score ($1%)"], ["^上次复习：(.+)$", "Last review: $1"], ["^单元小测 (\\d+)/(\\d+)$", "Unit test $1/$2"], ["^随堂测试 (\\d+)/(\\d+)$", "Quiz $1/$2"], ["^正确率 (\\d+)%$", "Accuracy $1%"], ["^答对 (\\d+)/(\\d+)，达到 (\\d+) 题就能通过。再试一次吧。$", "You got $1/$2 — $3 correct answers is the pass mark. Try again."], ["^场景：(.+)$", "Scenario: $1"], ["^难度：(.+)$", "Level: $1"], ["^你好，(.+)$", "Hi, $1"], ["^(\\d+) 处错题$", "$1 mistakes"], ["^标黄的课含「(.+)」场景词$", "Highlighted lessons add “$1” words"], ["^金色课程包含「(.+)」场景词汇和例句；每 5 节课后有一次单元小测，错题会生成单独的复习小课。$", "Gold lessons include “$1” words and sentences; after every 5 lessons there is a unit test, and mistakes get their own review lesson."], ["^(\\d+) 张$", "$1 cards"], ["^(\\d+) 个$", "$1"], ["^(.+)（(.+)）$", "$1 ($2)"]], "fr": [["^第 (\\d+) 课$", "Leçon $1"], ["^第 (\\d+) 单元$", "Unité $1"], ["^第 (\\d+) 步$", "Étape $1"], ["^停在第 (\\d+) / (\\d+) 步$", "Arrêté à l'étape $1 sur $2"], ["^加入于 (.+)$", "Inscrit le $1"], ["^连续学习 (\\d+) 天$", "$1 jours d'affilée"], ["^已完成 (\\d+)/30 课$", "$1/30 leçons terminées"], ["^(\\d+)/30 课$", "$1/30 leçons"], ["^全部已掌握 (\\d+) 个$", "$1 maîtrisés"], ["^大测试得分（(\\d+)%）$", "Score final ($1 %)"], ["^上次复习：(.+)$", "Dernière révision : $1"], ["^单元小测 (\\d+)/(\\d+)$", "Test d'unité $1/$2"], ["^随堂测试 (\\d+)/(\\d+)$", "Quiz $1/$2"], ["^正确率 (\\d+)%$", "Précision $1 %"], ["^答对 (\\d+)/(\\d+)，达到 (\\d+) 题就能通过。再试一次吧。$", "Tu as $1/$2 — il faut $3 bonnes réponses pour valider. Réessaie."], ["^场景：(.+)$", "Thème : $1"], ["^难度：(.+)$", "Niveau : $1"], ["^你好，(.+)$", "Bonjour, $1"], ["^(\\d+) 处错题$", "$1 erreurs"], ["^标黄的课含「(.+)」场景词$", "Les leçons surlignées ajoutent des mots « $1 »"], ["^金色课程包含「(.+)」场景词汇和例句；每 5 节课后有一次单元小测，错题会生成单独的复习小课。$", "Les leçons dorées incluent mots et phrases « $1 » ; après 5 leçons, un test d'unité, et les erreurs donnent une leçon de révision."], ["^(\\d+) 张$", "$1 cartes"], ["^(\\d+) 个$", "$1"], ["^(.+)（(.+)）$", "$1 ($2)"]], "ko": [["^第 (\\d+) 课$", "$1과"], ["^第 (\\d+) 单元$", "$1단원"], ["^第 (\\d+) 步$", "$1단계"], ["^停在第 (\\d+) / (\\d+) 步$", "$1 / $2 단계에서 멈춤"], ["^加入于 (.+)$", "가입 $1"], ["^连续学习 (\\d+) 天$", "$1일 연속"], ["^已完成 (\\d+)/30 课$", "$1/30과 완료"], ["^(\\d+)/30 课$", "$1/30과"], ["^全部已掌握 (\\d+) 个$", "모두 숙달 $1개"], ["^大测试得分（(\\d+)%）$", "종합 시험 점수($1%)"], ["^上次复习：(.+)$", "최근 복습: $1"], ["^单元小测 (\\d+)/(\\d+)$", "단원 평가 $1/$2"], ["^随堂测试 (\\d+)/(\\d+)$", "확인 퀴즈 $1/$2"], ["^正确率 (\\d+)%$", "정답률 $1%"], ["^答对 (\\d+)/(\\d+)，达到 (\\d+) 题就能通过。再试一次吧。$", "$1/$2 정답 — $3문제를 맞히면 통과입니다. 다시 도전해 보세요."], ["^场景：(.+)$", "테마: $1"], ["^难度：(.+)$", "난이도: $1"], ["^你好，(.+)$", "안녕, $1"], ["^(\\d+) 处错题$", "오답 $1개"], ["^标黄的课含「(.+)」场景词$", "노란 수업에 「$1」 테마 단어가 들어 있습니다"], ["^金色课程包含「(.+)」场景词汇和例句；每 5 节课后有一次单元小测，错题会生成单独的复习小课。$", "노란 수업에는 「$1」 테마 단어와 예문이 들어 있습니다. 5과마다 단원 평가가 있고, 오답은 별도의 복습 수업이 됩니다."], ["^(\\d+) 张$", "$1장"], ["^(\\d+) 个$", "$1개"], ["^(.+)（(.+)）$", "$1 ($2)"]], "es": [["^第 (\\d+) 课$", "Lección $1"], ["^第 (\\d+) 单元$", "Unidad $1"], ["^第 (\\d+) 步$", "Paso $1"], ["^停在第 (\\d+) / (\\d+) 步$", "Parado en el paso $1 de $2"], ["^加入于 (.+)$", "Se unió el $1"], ["^连续学习 (\\d+) 天$", "racha de $1 días"], ["^已完成 (\\d+)/30 课$", "$1/30 lecciones hechas"], ["^(\\d+)/30 课$", "$1/30 lecciones"], ["^全部已掌握 (\\d+) 个$", "$1 dominadas"], ["^大测试得分（(\\d+)%）$", "Puntuación final ($1%)"], ["^上次复习：(.+)$", "Último repaso: $1"], ["^单元小测 (\\d+)/(\\d+)$", "Examen de unidad $1/$2"], ["^随堂测试 (\\d+)/(\\d+)$", "Prueba $1/$2"], ["^正确率 (\\d+)%$", "Precisión $1%"], ["^答对 (\\d+)/(\\d+)，达到 (\\d+) 题就能通过。再试一次吧。$", "Acertaste $1/$2 — necesitas $3 para aprobar. Inténtalo otra vez."], ["^场景：(.+)$", "Tema: $1"], ["^难度：(.+)$", "Nivel: $1"], ["^你好，(.+)$", "Hola, $1"], ["^(\\d+) 处错题$", "$1 errores"], ["^标黄的课含「(.+)」场景词$", "Las lecciones doradas añaden palabras de «$1»"], ["^金色课程包含「(.+)」场景词汇和例句；每 5 节课后有一次单元小测，错题会生成单独的复习小课。$", "Las lecciones doradas incluyen palabras y frases de «$1»; cada 5 lecciones hay un examen y los errores generan una lección de repaso."], ["^(\\d+) 张$", "$1 tarjetas"], ["^(\\d+) 个$", "$1"], ["^(.+)（(.+)）$", "$1 ($2)"]]};
+const I18N_PATTERNS = { en: [], fr: [], ko: [], es: [] };
+Object.keys(I18N_PATTERNS_RAW).forEach(function (k) {
+  I18N_PATTERNS[k] = I18N_PATTERNS_RAW[k].map(function (p) { return [new RegExp(p[0]), p[1]]; });
+  var EXTRA_PATTERNS = {"en": [["^「(.+)」已标记掌握$", "“$1” marked as mastered"], ["^「(.+)」已加入重点复习$", "“$1” added to priority review"]], "fr": [["^「(.+)」已标记掌握$", "« $1 » marqué comme maîtrisé"], ["^「(.+)」已加入重点复习$", "« $1 » ajouté à la révision prioritaire"]], "ko": [["^「(.+)」已标记掌握$", "「$1」 숙달 표시"], ["^「(.+)」已加入重点复习$", "「$1」 중점 복습에 추가"]], "es": [["^「(.+)」已标记掌握$", "«$1» marcada como dominada"], ["^「(.+)」已加入重点复习$", "«$1» añadida al repaso prioritario"]]};
+  Object.keys(EXTRA_PATTERNS).forEach(function (k) {
+    I18N_PATTERNS[k] = (I18N_PATTERNS[k] || []).concat(EXTRA_PATTERNS[k].map(function (p) { return [new RegExp(p[0]), p[1]]; }));
+  });
+  ["en","fr","ko","es"].forEach(function (k) { I18N_PATTERNS[k].push([new RegExp("^正确答案：(.+)$"), "$1"]); });
+  var SAVE_ERR = {"en": "Cloud save failed: $1", "fr": "Échec de la sauvegarde : $1", "ko": "클라우드 저장 실패: $1", "es": "Error al guardar en la nube: $1"};
+  ["en","fr","ko","es"].forEach(function (k) { I18N_PATTERNS[k].push([new RegExp("^云端保存失败：(.+)$"), SAVE_ERR[k]]); });
+  var MORE_PATTERNS = {"en": ["Continue: $1", "Continue: last session"], "fr": ["Reprendre : $1", "Reprendre : la dernière session"], "ko": ["이어서: $1", "이어서: 지난 학습"], "es": ["Continuar: $1", "Continuar: la última sesión"]};
+  ["en","fr","ko","es"].forEach(function (k) {
+    I18N_PATTERNS[k].push([new RegExp("^继续：(.+)$"), MORE_PATTERNS[k][0]]);
+    I18N_PATTERNS[k].push([new RegExp("^继续：$"), MORE_PATTERNS[k][0].replace("$1", "").trim()]);
+    I18N_PATTERNS[k].push([new RegExp("^已加入重点复习$"), ({"en":"Already in priority review","fr":"Déjà dans la révision prioritaire","ko":"이미 중점 복습에 있음","es":"Ya está en el repaso prioritario"})[k]]);
+  });
+});
+
+function readLang() {
+  try {
+    const v = localStorage.getItem(LANG_KEY);
+    if (v && LANGS[v]) return v;
+  } catch (e) {}
+  if (user && user.profile && LANGS[user.profile.lang]) return user.profile.lang;
+  return 'zh';
+}
+
+function localeOf() {
+  return (LANGS[LANG] || LANGS.zh).locale;
+}
+
+function translateCore(core, depth) {
+  depth = depth || 0;
+  const table = I18N[LANG];
+  if (!table) return core;
+  if (Object.prototype.hasOwnProperty.call(table, core)) return table[core];
+  const pats = I18N_PATTERNS[LANG] || [];
+  for (let i = 0; i < pats.length; i++) {
+    const hit = pats[i][0].exec(core);
+    if (!hit) continue;
+    if (hit.length === 1) return core.replace(pats[i][0], pats[i][1]);
+    let out = pats[i][1];
+    for (let g = 1; g < hit.length; g++) {
+      const part = hit[g] == null ? '' : String(hit[g]);
+      out = out.split('$' + g).join(translateCore(part, depth + 1));
+    }
+    return out;
+  }
+  if (depth < 2) {
+    // 「A · B」并列句：逐段翻译
+    if (core.indexOf(' · ') > 0) {
+      const parts = core.split(' · ');
+      const tr = parts.map(p => translateCore(p, depth + 1));
+      if (tr.some((v, i) => v !== parts[i])) return tr.join(' · ');
+    }
+    // 「…（补充）」括号句
+    const paren = /^(.+)（(.+)）$/.exec(core);
+    if (paren) {
+      const a = translateCore(paren[1], depth + 1);
+      const b = translateCore(paren[2], depth + 1);
+      if (a !== paren[1] || b !== paren[2]) return a + ' (' + b + ')';
+    }
+    // 「数字 + 单位」：单位用词典翻，数字原样保留
+    const nu = /^([0-9][0-9.,\/]*)\s*([^0-9].*)$/.exec(core);
+    if (nu) {
+      const unit = translateCore(nu[2], depth + 1);
+      if (unit !== nu[2]) return nu[1] + ' ' + unit.trim();
+    }
+  }
+  return core;
+}
+
+function trText(raw) {
+  if (typeof raw !== 'string' || !raw) return raw;
+  if (!/[\u4e00-\u9fff]/.test(raw)) return raw;
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
+  const lead = m[1], core = m[2], trail = m[3];
+  if (!core) return raw;
+  const out = translateCore(core);
+  return out === core ? raw : lead + out + trail;
+}
+
+const langNodeCache = new WeakMap();
+function localizeTextNode(node) {
+  const cur = node.nodeValue;
+  const rec = langNodeCache.get(node);
+  const src = (rec && rec.out === cur) ? rec.src : cur;
+  const next = trText(src);
+  langNodeCache.set(node, { src: src, out: next });
+  if (next !== cur) node.nodeValue = next;
+}
+
+const LANG_ATTRS = ['placeholder', 'aria-label', 'title'];
+function localizeAttrs(el) {
+  for (let i = 0; i < LANG_ATTRS.length; i++) {
+    const name = LANG_ATTRS[i];
+    const raw = el.getAttribute(name);
+    if (raw == null || !/[\u4e00-\u9fff]/.test(raw)) continue;
+    const bag = el.__lang || (el.__lang = {});
+    const rec = bag[name];
+    const src = (rec && rec.out === raw) ? rec.src : raw;
+    const next = trText(src);
+    bag[name] = { src: src, out: next };
+    if (next !== raw) el.setAttribute(name, next);
+  }
+}
+
+const LANG_SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1 };
+function localizeNode(node) {
+  if (!node) return;
+  if (node.nodeType === 3) { localizeTextNode(node); return; }
+  if (node.nodeType !== 1) return;
+  if (LANG_SKIP[node.tagName]) return;
+  if (node.hasAttribute && node.hasAttribute('data-jp')) return;
+  localizeAttrs(node);
+  let child = node.firstChild;
+  while (child) {
+    const next = child.nextSibling;
+    localizeNode(child);
+    child = next;
+  }
+}
+
+let langObserver = null, langQueued = false;
+function localizeNow() {
+  const root = document.getElementById('app');
+  if (root) localizeNode(root);
+}
+function queueLocalize() {
+  if (langQueued) return;
+  langQueued = true;
+  const run = () => { langQueued = false; localizeNow(); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else setTimeout(run, 16);
+}
+
+function syncLangPickers() {
+  const a = document.getElementById('lang-select');
+  if (a) a.value = LANG;
+  const b = document.getElementById('profile-lang');
+  if (b) b.value = LANG;
+}
+
+function applyLang(code) {
+  LANG = LANGS[code] ? code : 'zh';
+  document.documentElement.setAttribute('lang', LANG);
+  localizeNow();
+  syncLangPickers();
+  if (langObserver) { langObserver.disconnect(); langObserver = null; }
+  const root = document.getElementById('app');
+  if (root && typeof MutationObserver === 'function') {
+    langObserver = new MutationObserver(queueLocalize);
+    langObserver.observe(root, { childList: true, subtree: true, characterData: true });
+  }
+}
+
+function setLang(code) {
+  const next = LANGS[code] ? code : 'zh';
+  try { localStorage.setItem(LANG_KEY, next); } catch (e) {}
+  if (user && user.profile) { user.profile.lang = next; saveDB(); }
+  applyLang(next);
+  const appScreen = document.getElementById('screen-app');
+  if (user && user.profile && user.profile.onboarded && appScreen && !appScreen.hidden) {
+    showView(currentView);
+  }
+}
+
+/* 界面语言的选项（个人中心用） */
+function langOptionsHTML() {
+  return Object.keys(LANGS).map(k =>
+    `<option value="${k}" ${LANG === k ? 'selected' : ''}>${LANGS[k].label}</option>`).join('');
+}
+
