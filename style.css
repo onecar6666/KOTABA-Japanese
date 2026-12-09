@@ -1387,4 +1387,29 @@ h1, h2, h3, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
-/* （注：内容由AI生成） */
+
+/* ---- 界面语言选择 ---- */
+.lang-bar {
+  display: flex; justify-content: flex-end;
+  margin: -4px 0 10px;
+}
+.lang-pick {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-3);
+  font-size: 12px; font-weight: 700;
+  cursor: pointer;
+}
+.lang-pick span { font-size: 13px; line-height: 1; }
+.lang-pick select {
+  appearance: none;
+  border: 0; background: transparent;
+  font: inherit; color: inherit;
+  padding-right: 2px;
+  cursor: pointer;
+  outline: none;
+}
+.lang-pick:hover { border-color: var(--brand); color: var(--brand-dark); }

@@ -39,6 +39,18 @@
 
     <div class="auth-panel">
       <div class="auth-card">
+        <div class="lang-bar">
+          <label class="lang-pick">
+            <span aria-hidden="true">🌐</span>
+            <select id="lang-select" aria-label="界面语言">
+              <option value="zh">中文</option>
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+              <option value="ko">한국어</option>
+              <option value="es">Español</option>
+            </select>
+          </label>
+        </div>
         <div class="auth-tabs" role="tablist">
           <button class="auth-tab active" data-auth-tab="login" role="tab">登录</button>
           <button class="auth-tab" data-auth-tab="register" role="tab">注册</button>
@@ -60,9 +72,9 @@
 
         <form id="form-login" class="auth-form" novalidate>
           <h2>欢迎回来</h2>
-          <p class="muted">继续上次的课程进度。</p>
-          <label class="field"><span>邮箱</span>
-            <input type="email" id="login-username" autocomplete="email" placeholder="you@example.com" />
+          <p class="muted">用昵称和密码登录，不需要邮箱。</p>
+          <label class="field"><span>昵称</span>
+            <input type="text" id="login-username" autocomplete="username" placeholder="你的昵称" spellcheck="false" />
           </label>
           <label class="field"><span>密码</span>
             <input type="password" id="login-password" autocomplete="current-password" placeholder="输入密码" />
@@ -74,12 +86,9 @@
 
         <form id="form-register" class="auth-form" hidden novalidate>
           <h2>创建账户</h2>
-          <p class="muted">邮箱用来登录，昵称显示在页面上。进度保存到云端。</p>
-          <label class="field"><span>邮箱</span>
-            <input type="email" id="reg-email" autocomplete="email" placeholder="you@example.com" />
-          </label>
+          <p class="muted">想一个昵称，它就是你的账号。进度保存到云端。</p>
           <label class="field"><span>昵称</span>
-            <input type="text" id="reg-username" autocomplete="nickname" placeholder="2–16 个字符" />
+            <input type="text" id="reg-username" autocomplete="nickname" placeholder="2–16 个字符，不能有空格" spellcheck="false" />
           </label>
           <label class="field"><span>密码</span>
             <input type="password" id="reg-password" autocomplete="new-password" placeholder="至少 8 位" />
@@ -92,7 +101,7 @@
           <button type="submit" class="btn primary block">注册并开始</button>
         </form>
 
-        <p class="fineprint">账号由 Supabase Auth 管理；请使用能收信的邮箱。学习记录写入 Supabase 的 user_progress 表。</p>
+        <p class="fineprint">昵称即账号，不需要邮箱；忘记密码只能重新注册。学习记录写入 Supabase 的 user_progress 表。</p>
       </div>
     </div>
   </section>
@@ -210,7 +219,7 @@
             <div class="flashcard-inner">
               <div class="face front">
                 <span class="face-tag" id="card-tag">第 1 课</span>
-                <span class="face-jp" id="card-jp">ありがとう</span>
+                <span class="face-jp" id="card-jp" data-jp>ありがとう</span>
                 <span class="face-hint">点击卡片 / 空格翻面</span>
               </div>
               <div class="face back">
@@ -253,7 +262,7 @@
           <div>
             <p class="eyebrow">个人中心</p>
             <h1>我的学习</h1>
-            <p class="muted">所有数据都属于当前账户，保存在本机。</p>
+            <p class="muted">所有数据都属于当前账户，保存在 Supabase 云端。</p>
           </div>
         </div>
         <div id="profile-body"></div>
