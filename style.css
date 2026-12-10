@@ -1413,3 +1413,44 @@ h1, h2, h3, p { margin: 0; }
   outline: none;
 }
 .lang-pick:hover { border-color: var(--brand); color: var(--brand-dark); }
+
+/* ===== 语法课 ===== */
+.gram-list { display: grid; gap: 14px; margin-top: 6px; }
+.gram-card {
+  display: flex; align-items: flex-start; gap: 16px;
+  padding: 18px 20px; border-radius: 18px;
+  background: #fff; border: 1px solid rgba(47, 90, 72, .12);
+  box-shadow: 0 10px 24px rgba(47, 90, 72, .06);
+}
+.gram-card.done { border-color: rgba(63, 174, 134, .45); background: #fbfefc; }
+.gram-no {
+  flex: none; width: 38px; height: 38px; border-radius: 12px;
+  display: grid; place-items: center;
+  font-weight: 700; font-size: 14px; letter-spacing: .4px;
+  color: #2f6f5e; background: #e9f6f0;
+}
+.gram-card.done .gram-no { background: #d9f0e3; color: #1f7f5c; }
+.gram-body { flex: 1 1 auto; min-width: 0; }
+.gram-body h3 { margin: 0 0 4px; font-size: 18px; letter-spacing: .2px; }
+.gram-pattern {
+  margin: 0 0 6px; font-size: 13px; color: #2f6f5e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.gram-point { margin: 0; font-size: 13.5px; line-height: 1.65; color: #5a6b64; }
+.gram-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.gram-tags span {
+  font-size: 11.5px; padding: 3px 9px; border-radius: 999px;
+  background: #f1f4f2; color: #6b7d75;
+}
+.gram-tags span.ok { background: #dff3e8; color: #1f7f5c; }
+.gram-card .btn { flex: none; align-self: center; }
+.gram-teach .gram-point {
+  margin: 14px auto 8px; max-width: 46ch; font-size: 14.5px; line-height: 1.8; color: #43554e;
+}
+@media (max-width: 720px) {
+  .gram-card { flex-wrap: wrap; }
+  .gram-card .btn { width: 100%; }
+}
+
+.sentence-zh.big { font-size: 20px; font-weight: 600; color: #2b3d36; }
+/* （注：内容由AI生成） */

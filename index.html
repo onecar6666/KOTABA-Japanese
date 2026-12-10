@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#2f6f5e" />
 <title>Kotoba · 日语小步</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23e4573d%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2740%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27sans-serif%27%3E%E3%81%82%3C/text%3E%3C/svg%3E" />
-<link rel="stylesheet" href="style.css?v=20261209" />
+<link rel="stylesheet" href="style.css?v=20261209b" />
 </head>
 <body>
 <div class="app" id="app">
@@ -163,6 +163,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="15" rx="2.5"/><path d="M8 3h10a2 2 0 0 1 2 2v13"/><path d="M7 11h5M7 15h5"/></svg>
           <span>单词卡</span>
         </button>
+        <button class="nav-item" data-view="grammar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M8 8h7M8 12h7M8 16h4"/></svg>
+          <span>语法</span>
+        </button>
         <button class="nav-item" data-view="review">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v5h-5"/><path d="M12 8v4l3 2"/></svg>
           <span>复习</span>
@@ -198,6 +202,19 @@
         </div>
         <div id="resume-banner"></div>
         <div class="path" id="path"></div>
+      </div>
+
+      <!-- 语法课 -->
+      <div class="view" id="view-grammar">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">语法</p>
+            <h1>语法课</h1>
+            <p class="muted">助词、时态和句型，单独练一遍。</p>
+          </div>
+          <div class="head-chips" id="grammar-chips"></div>
+        </div>
+        <div class="gram-list" id="grammar-list"></div>
       </div>
 
       <!-- 单词卡 -->
@@ -331,6 +348,6 @@
   <div class="confetti-layer" id="confetti" aria-hidden="true"></div>
 </div>
 
-<script src="app.js?v=20261209"></script>
+<script src="app.js?v=20261209b"></script>
 </body>
 </html>

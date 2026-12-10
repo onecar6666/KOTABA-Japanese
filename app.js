@@ -936,6 +936,130 @@ function buildCurriculum(scenarioId) {
   });
 }
 
+/* 语法小课：和单词课分开，单独一条线 */
+const GRAMMAR = [
+  {
+    id: 'g1', no: 1, title: 'は と が', pattern: 'A は B です ／ だれ が …',
+    point: '「は」把已经知道的话题提到前面；「が」指出“是谁、是什么”的新信息，常用来回答疑问词。',
+    examples: [
+      { jp: 'わたしは学生です。', kana: 'わたしはがくせいです。', zh: '我是学生。', tokens: ['わたし', 'は', '学生', 'です', '。'] },
+      { jp: 'だれが先生ですか。', kana: 'だれがせんせいですか。', zh: '谁是老师？', tokens: ['だれ', 'が', '先生', 'です', 'か', '。'] }
+    ],
+    quiz: [
+      { prompt: 'わたし＿学生です。', options: ['は', 'が', 'を', 'に'], answer: 0 },
+      { prompt: 'だれ＿先生ですか。', options: ['が', 'は', 'を', 'で'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g2', no: 2, title: 'を：动作的对象', pattern: '名词 を 动词',
+    point: '「を」放在动词前面，表示动作直接作用的对象，比如“吃什么、读什么”。',
+    examples: [
+      { jp: 'パンを食べます。', kana: 'パンをたべます。', zh: '吃面包。', tokens: ['パン', 'を', '食べます', '。'] },
+      { jp: '本を読みます。', kana: 'ほんをよみます。', zh: '读书。', tokens: ['本', 'を', '読みます', '。'] }
+    ],
+    quiz: [
+      { prompt: 'パン＿食べます。', options: ['を', 'は', 'に', 'が'], answer: 0 },
+      { prompt: '本＿読みます。', options: ['を', 'で', 'へ', 'と'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g3', no: 3, title: 'に：时间与去处', pattern: '时间 に ／ 地点 に 行く',
+    point: '「に」标记时间点，也标记去的地方、动作的对象。',
+    examples: [
+      { jp: '七時に起きます。', kana: 'しちじにおきます。', zh: '七点起床。', tokens: ['七時', 'に', '起きます', '。'] },
+      { jp: '学校に行きます。', kana: 'がっこうにいきます。', zh: '去学校。', tokens: ['学校', 'に', '行きます', '。'] }
+    ],
+    quiz: [
+      { prompt: '七時＿起きます。', options: ['に', 'で', 'を', 'は'], answer: 0 },
+      { prompt: '学校＿行きます。', options: ['に', 'を', 'で', 'が'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g4', no: 4, title: 'で：地点与手段', pattern: '地点 で 动词 ／ 工具 で 动词',
+    point: '「で」表示动作发生的地点，也表示使用的工具或交通手段。',
+    examples: [
+      { jp: '図書館で勉強します。', kana: 'としょかんでべんきょうします。', zh: '在图书馆学习。', tokens: ['図書館', 'で', '勉強します', '。'] },
+      { jp: 'バスで行きます。', kana: 'バスでいきます。', zh: '坐公交去。', tokens: ['バス', 'で', '行きます', '。'] }
+    ],
+    quiz: [
+      { prompt: '図書館＿勉強します。', options: ['で', 'に', 'を', 'へ'], answer: 0 },
+      { prompt: 'バス＿行きます。', options: ['で', 'に', 'が', 'を'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g5', no: 5, title: 'です ／ じゃありません', pattern: '名词 です ／ 名词 じゃありません',
+    point: '名词句：肯定用「です」，否定用「じゃありません」，过去用「でした」。',
+    examples: [
+      { jp: 'これは本です。', kana: 'これはほんです。', zh: '这是书。', tokens: ['これ', 'は', '本', 'です', '。'] },
+      { jp: 'これは本じゃありません。', kana: 'これはほんじゃありません。', zh: '这不是书。', tokens: ['これ', 'は', '本', 'じゃありません', '。'] }
+    ],
+    quiz: [
+      { prompt: 'これは本＿。', options: ['です', 'じゃありません', 'でした', 'ですか'], answer: 0 },
+      { prompt: '“这不是书”应该怎么说？', options: ['これは本じゃありません。', 'これは本です。', 'これは本でした。', 'これは本ですか。'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g6', no: 6, title: 'ます ／ ません', pattern: '动词ます ／ 动词ません',
+    point: '动词礼貌体：现在和将来的肯定用「ます」，否定用「ません」。',
+    examples: [
+      { jp: '毎日日本語を勉強します。', kana: 'まいにちにほんごをべんきょうします。', zh: '每天学日语。', tokens: ['毎日', '日本語', 'を', '勉強します', '。'] },
+      { jp: '今日は勉強しません。', kana: 'きょうはべんきょうしません。', zh: '今天不学习。', tokens: ['今日', 'は', '勉強しません', '。'] }
+    ],
+    quiz: [
+      { prompt: '毎日 日本語を 勉強＿。', options: ['します', 'しません', 'しました', 'して'], answer: 0 },
+      { prompt: '今日は 勉強＿。', options: ['しません', 'します', 'しました', 'する'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g7', no: 7, title: 'ました ／ ませんでした', pattern: '动词ました ／ 动词ませんでした',
+    point: '讲过去：肯定用「ました」，否定用「ませんでした」。',
+    examples: [
+      { jp: '昨日映画を見ました。', kana: 'きのうえいがをみました。', zh: '昨天看了电影。', tokens: ['昨日', '映画', 'を', '見ました', '。'] },
+      { jp: '昨日は来ませんでした。', kana: 'きのうはきませんでした。', zh: '昨天没来。', tokens: ['昨日', 'は', '来ませんでした', '。'] }
+    ],
+    quiz: [
+      { prompt: '昨日 映画を 見＿。', options: ['ました', 'ます', 'ません', 'ましょう'], answer: 0 },
+      { prompt: '“昨天没来”应该说：', options: ['昨日は来ませんでした。', '昨日は来ました。', '昨日は来ません。', '昨日は来ます。'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g8', no: 8, title: 'て形 ＋ ください', pattern: '动词て形 ＋ ください',
+    point: '「て形 + ください」用来请对方做某事，是最常用的请求句型。',
+    examples: [
+      { jp: 'ちょっと待ってください。', kana: 'ちょっとまってください。', zh: '请稍等。', tokens: ['ちょっと', '待って', 'ください', '。'] },
+      { jp: 'ここに名前を書いてください。', kana: 'ここになまえをかいてください。', zh: '请在这里写名字。', tokens: ['ここ', 'に', '名前', 'を', '書いて', 'ください', '。'] }
+    ],
+    quiz: [
+      { prompt: 'ちょっと ＿＿ ください。', options: ['待って', '待ちて', '待つて', '待た'], answer: 0 },
+      { prompt: 'ここに 名前を ＿＿ ください。', options: ['書いて', '書きて', '書くて', '書いた'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g9', no: 9, title: 'い形容词 ／ な形容词', pattern: 'い形容词 ＋ 名词 ／ な形容词 ＋ な ＋ 名词',
+    point: 'い形容词直接接名词；な形容词要先加「な」再接名词，修饰动词时用「に」。',
+    examples: [
+      { jp: 'この本は面白いです。', kana: 'このほんはおもしろいです。', zh: '这本书很有趣。', tokens: ['この', '本', 'は', '面白い', 'です', '。'] },
+      { jp: '静かな部屋です。', kana: 'しずかなへやです。', zh: '是安静的房间。', tokens: ['静かな', '部屋', 'です', '。'] }
+    ],
+    quiz: [
+      { prompt: 'この本は ＿＿ です。', options: ['面白い', '面白な', '面白く', '面白'], answer: 0 },
+      { prompt: '＿＿ 部屋です。', options: ['静かな', '静か', '静かに', '静かの'], answer: 0 }
+    ]
+  },
+  {
+    id: 'g10', no: 10, title: '疑问词与量词', pattern: 'いくら ／ いくつ ／ 三つ・三人・三本',
+    point: '「いくら」问价格，「いくつ」问个数；量词跟着物品变：人用「人」，细长物用「本」，扁平物用「枚」。',
+    examples: [
+      { jp: 'これはいくらですか。', kana: 'これはいくらですか。', zh: '这个多少钱？', tokens: ['これ', 'は', 'いくら', 'です', 'か', '。'] },
+      { jp: 'りんごを三つください。', kana: 'りんごをみっつください。', zh: '请给我三个苹果。', tokens: ['りんご', 'を', '三つ', 'ください', '。'] }
+    ],
+    quiz: [
+      { prompt: 'これは ＿＿ ですか。', options: ['いくら', 'いくつ', 'だれ', 'どこ'], answer: 0 },
+      { prompt: 'りんごを ＿＿ ください。', options: ['三つ', '三人', '三本', '三枚'], answer: 0 }
+    ]
+  }
+];
+
 let curriculum = buildCurriculum('travel');
 
 function allLessons() {
@@ -1069,6 +1193,84 @@ function exFill(sentence, tokens, phase) {
   };
 }
 
+function exKanjiForm(word, pool, phase) {
+  if (!word || !word.jp || word.jp === word.kana) return null;
+  const ds = sample(uniqBy(pool.filter(w => w.jp !== word.jp && w.jp !== w.kana), w => w.jp), 3);
+  if (ds.length < 3) return null;
+  const opts = shuffle([word, ...ds]);
+  return {
+    type: 'mc-kanji', phase, word, prompt: '假名对应的汉字是哪一个？',
+    head: word.kana, options: opts.map(w => ({ main: w.jp })),
+    answer: opts.findIndex(w => w.key === word.key)
+  };
+}
+
+function exListenJp(word, pool, phase) {
+  const ds = sample(uniqBy(pool.filter(w => w.jp !== word.jp), w => w.jp), 3);
+  if (ds.length < 3) return null;
+  const opts = shuffle([word, ...ds]);
+  return {
+    type: 'listen-jp', phase, word, prompt: '听发音，选出正确的日语写法',
+    options: opts.map(w => ({ main: w.jp, sub: w.kana })),
+    answer: opts.findIndex(w => w.key === word.key)
+  };
+}
+
+function exSentMeaning(sentence, sentences, words, phase) {
+  if (!sentence || !sentence.jp) return null;
+  const cands = uniqBy((sentences || []).filter(s => s.zh && s.zh !== sentence.zh), s => s.zh);
+  const ds = cands.slice(0, 3);
+  if (ds.length < 3) {
+    (words || []).forEach(w => {
+      if (ds.length < 3 && w.zh && w.zh !== sentence.zh && !ds.some(x => x.zh === w.zh)) ds.push({ zh: w.zh, jp: w.jp });
+    });
+  }
+  if (ds.length < 3) return null;
+  const opts = shuffle([{ zh: sentence.zh, jp: sentence.jp }, ...ds]);
+  return {
+    type: 'sent-jp', phase, sentence, prompt: '这句话是什么意思？', head: sentence.jp,
+    options: opts.map(o => ({ main: o.zh })), answer: opts.findIndex(o => o.zh === sentence.zh)
+  };
+}
+
+function exSentZh(sentence, sentences, words, phase) {
+  if (!sentence || !sentence.jp) return null;
+  const ds = sample(uniqBy((sentences || []).filter(s => s.jp !== sentence.jp), s => s.jp), 3);
+  if (ds.length < 3) return null;
+  const opts = shuffle([sentence, ...ds]);
+  return {
+    type: 'sent-zh', phase, sentence, prompt: '这句话的日语怎么说？',
+    headZh: sentence.zh,
+    options: opts.map(s => ({ main: s.jp, sub: s.kana && s.kana !== s.jp ? s.kana : '' })),
+    answer: opts.findIndex(s => s.jp === sentence.jp)
+  };
+}
+
+function exParticle(sentence, phase) {
+  if (!sentence || !sentence.tokens) return null;
+  const idxs = sentence.tokens.map((t, i) => i)
+    .filter(i => /^(は|が|を|に|で|へ|と|も|から|まで|の)$/.test(sentence.tokens[i]));
+  if (!idxs.length) return null;
+  const idx = pick(idxs);
+  const answer = sentence.tokens[idx];
+  const others = sample(['は', 'が', 'を', 'に', 'で', 'へ', 'と', 'も'].filter(x => x !== answer), 3);
+  const opts = shuffle([answer, ...others]);
+  return {
+    type: 'fill', phase, sentence, blankIndex: idx, prompt: '选出正确的助词',
+    options: opts.map(t => ({ main: t })), answer: opts.indexOf(answer)
+  };
+}
+
+function buildWordQuestion(w, type, pool, cfg, phase) {
+  if (!w) return null;
+  if (type === 'mc-zh') return exMcZh(w, pool, cfg, phase);
+  if (type === 'listen') return canSpeak() ? exListen(w, pool, phase) : exMcJp(w, pool, phase);
+  if (type === 'listen-jp') return canSpeak() ? exListenJp(w, pool, phase) : exKanjiForm(w, pool, phase);
+  if (type === 'kana') return exKana(w, pool, phase) || exKanjiForm(w, pool, phase);
+  if (type === 'mc-kanji') return exKanjiForm(w, pool, phase) || exKana(w, pool, phase);
+  return exMcJp(w, pool, phase);
+}
+
 function exOrder(sentence, phase) {
   if (!sentence || !sentence.tokens || sentence.tokens.length < 3) return null;
   let sh = shuffle(sentence.tokens);
@@ -1082,28 +1284,36 @@ function exOrder(sentence, phase) {
 
 function buildQuiz(lesson, cfg, count) {
   const pool = wordPool(lesson.id);
-  const tPool = tokenPool(lesson.id);
-  const words = shuffle(lesson.words);
-  const sentences = shuffle(lesson.sentences);
-  const types = ['mc-jp', 'mc-zh', 'fill', 'listen'];
+  const spool = sentencePool(lesson.id);
+  const words = shuffle(uniqBy(lesson.words, w => w.key));
+  const qtypes = ['mc-zh', 'listen-jp', 'mc-jp', 'kana', 'mc-kanji'];
   const out = [];
-  for (let i = 0; i < count; i++) {
-    const t = types[i % types.length];
-    const w = words[i % words.length];
-    const s = sentences[i % sentences.length];
-    let ex = null;
-    if (t === 'fill') ex = exFill(s, tPool, 'quiz');
-    else if (t === 'listen') ex = canSpeak() ? exListen(w, pool, 'quiz') : exMcJp(w, pool, 'quiz');
-    else if (t === 'mc-zh') ex = exMcZh(w, pool, cfg, 'quiz');
-    else ex = exMcJp(w, pool, 'quiz');
-    if (!ex) ex = exMcJp(w, pool, 'quiz');
+  // 前两题：单词（换一种题型，避免和练习重复）
+  words.slice(0, 2).forEach((w, i) => {
+    const ex = buildWordQuestion(w, qtypes[i % qtypes.length], pool, cfg, 'quiz');
+    if (ex) out.push(ex);
+  });
+  // 句子题：意思 + 日语说法
+  const sents = shuffle(lesson.sentences || []);
+  if (sents[0]) {
+    const ex = exSentMeaning(sents[0], spool, pool, 'quiz');
     if (ex) out.push(ex);
   }
+  if (sents[1]) {
+    const ex = exOrder(sents[1], 'quiz') || exFill(sents[1], tokenPool(lesson.id), 'quiz');
+    if (ex) out.push(ex);
+  } else if (sents[0]) {
+    const ex = exSentZh(sents[0], spool, pool, 'quiz') || exParticle(sents[0], 'quiz');
+    if (ex) out.push(ex);
+  }
+  // 不足则用不同单词补齐
   let guard = 0;
-  while (out.length < count && guard++ < 20) {
-    const ex = exMcJp(words[out.length % words.length], pool, 'quiz');
-    if (!ex) break;
-    out.push(ex);
+  for (let i = 2; out.length < Math.max(4, Math.min(count, 5)) && guard < 10; guard++) {
+    const w = words[(i + guard) % words.length];
+    if (!w) break;
+    if (out.some(x => x.word && x.word.key === w.key)) continue;
+    const ex = buildWordQuestion(w, qtypes[(i + guard) % qtypes.length], pool, cfg, 'quiz');
+    if (ex) out.push(ex);
   }
   return out;
 }
@@ -1111,24 +1321,31 @@ function buildQuiz(lesson, cfg, count) {
 function buildLessonItems(lesson, cfg) {
   const pool = wordPool(lesson.id);
   const tPool = tokenPool(lesson.id);
-  const words = shuffle(lesson.words);
-  const sentences = shuffle(lesson.sentences);
+  const spool = sentencePool(lesson.id);
   const items = lesson.words.map(w => ({ type: 'teach', phase: 'learn', word: w }));
   const practice = [];
-  for (let i = 0; i < cfg.practice; i++) {
-    const type = cfg.types[i % cfg.types.length];
-    const w = words[i % words.length];
-    const s = sentences[i % sentences.length];
-    let ex = null;
-    if (type === 'mc-jp') ex = exMcJp(w, pool, 'learn');
-    else if (type === 'mc-zh') ex = exMcZh(w, pool, cfg, 'learn');
-    else if (type === 'listen') ex = canSpeak() ? exListen(w, pool, 'learn') : exMcJp(w, pool, 'learn');
-    else if (type === 'kana') ex = exKana(w, pool, 'learn');
-    else if (type === 'fill') ex = exFill(s, tPool, 'learn');
-    else if (type === 'order') ex = exOrder(s, 'learn');
-    if (!ex) ex = exMcJp(w, pool, 'learn') || exMcZh(w, pool, cfg, 'learn');
+
+  // 每个单词至少一道题，题型轮换，同一单词本节只出现一次
+  const words = shuffle(uniqBy(lesson.words, w => w.key));
+  const wtypes = ['mc-jp', 'mc-zh', 'listen', 'kana', 'mc-kanji', 'listen-jp'];
+  words.forEach((w, i) => {
+    const ex = buildWordQuestion(w, wtypes[i % wtypes.length], pool, cfg, 'learn');
     if (ex) practice.push(ex);
-  }
+  });
+
+  // 每个句子一道句型题
+  (lesson.sentences || []).forEach((s, i) => {
+    const ex = (i % 2 === 0 ? exParticle(s, 'learn') : null)
+      || exOrder(s, 'learn') || exFill(s, tPool, 'learn');
+    if (ex) practice.push(ex);
+  });
+
+  // 句子意思题（有足够干扰句时）
+  (lesson.sentences || []).slice(0, 1).forEach(s => {
+    const ex = exSentMeaning(s, spool, pool, 'learn');
+    if (ex) practice.push(ex);
+  });
+
   const quiz = buildQuiz(lesson, cfg, cfg.quiz);
   return [...items, ...practice, ...quiz];
 }
@@ -1285,7 +1502,7 @@ let lastSaveOk = true;
 let saveErrorShown = false;
 
 function defaultProfile() {
-  return { scenario: null, level: null, scenarioName: '', levelName: '', onboarded: false };
+  return { scenario: null, level: null, scenarioName: '', levelName: '', onboarded: false, grammar: {} };
 }
 function defaultStats() {
   return { xp: 0, sessions: 0, answers: 0, correct: 0, days: {} };
@@ -2000,6 +2217,97 @@ function nodeInner(l, state) {
   return `<span>${l.id}</span>`;
 }
 
+function gramDone(id) {
+  const g = (user.profile && user.profile.grammar) || {};
+  return !!(g[id] && g[id].done);
+}
+function gramDoneCount() {
+  return GRAMMAR.filter(g => gramDone(g.id)).length;
+}
+
+function gramItems(g) {
+  const items = [{ type: 'teach-gram', phase: 'gram', gram: g }];
+  g.examples.forEach(e => items.push({ type: 'teach-sentence', phase: 'gram', sentence: e }));
+  g.examples.forEach(e => { const ex = exOrder(e, 'gram'); if (ex) items.push(ex); });
+  if (g.examples[0]) {
+    const ex = exSentMeaning(g.examples[0], g.examples, null, 'gram');
+    if (ex) items.push(ex);
+  }
+  g.quiz.forEach(q => {
+    items.push({
+      type: 'mc-gram', phase: 'gram', prompt: q.prompt,
+      options: q.options.map(t => ({ main: t })), answer: q.answer
+    });
+  });
+  return items;
+}
+
+function startGrammar(id) {
+  const g = GRAMMAR.find(x => x.id === id);
+  if (!g) return;
+  const key = 'gram:' + id;
+  if (sessionMemos[key]) { const m = sessionMemos[key]; m.current = null; beginSession(m); return; }
+  beginSession({
+    key,
+    mode: 'grammar',
+    gramId: id,
+    baseTitle: `语法 · ${g.title}`,
+    title: `语法 · ${g.title}`,
+    items: gramItems(g),
+    index: 0, correct: 0, wrong: [], answeredCount: 0,
+    quizTotal: 0, quizCorrect: 0,
+    startedAt: Date.now()
+  });
+}
+
+function finishGrammar(s) {
+  const g = GRAMMAR.find(x => x.id === s.gramId);
+  if (!g) { renderLearn(); return; }
+  if (!user.profile.grammar) user.profile.grammar = {};
+  const first = !user.profile.grammar[g.id] || !user.profile.grammar[g.id].done;
+  user.profile.grammar[g.id] = { done: true, at: Date.now() };
+  if (first) addXp(10);
+  saveDB();
+  renderShell();
+  const answered = s.answeredCount || 0;
+  const acc = answered ? Math.round(s.correct / answered * 100) : 100;
+  showResult({
+    icon: first ? '📘' : '🌿',
+    title: first ? '语法课完成！' : '又练了一遍',
+    sub: `语法 ${g.no} · ${g.title}`,
+    stats: [`${gramDoneCount()}/${GRAMMAR.length} 个语法点`, `正确率 ${acc}%`, first ? '+10 XP' : '不重复加分'],
+    primary: { label: '继续学', action: () => renderGrammar() },
+    secondary: { label: '回到学习路径', action: () => { renderLearn(); showView('learn'); } },
+    confetti: first
+  });
+}
+
+function renderGrammar() {
+  const done = gramDoneCount();
+  const head = $('#grammar-chips');
+  if (head) head.innerHTML = `<span class="chip green"><b>${done}</b> / ${GRAMMAR.length} 已完成</span>`;
+  const list = $('#grammar-list');
+  if (!list) return;
+  list.innerHTML = GRAMMAR.map(g => {
+    const isDone = gramDone(g.id);
+    return `<div class="gram-card ${isDone ? 'done' : ''}">
+      <span class="gram-no">${String(g.no).padStart(2, '0')}</span>
+      <div class="gram-body">
+        <h3>${esc(g.title)}</h3>
+        <p class="gram-pattern">${esc(g.pattern)}</p>
+        <p class="gram-point">${esc(g.point)}</p>
+        <div class="gram-tags">
+          <span>${g.examples.length} 个例句</span>
+          <span>${g.quiz.length} 道选择题</span>
+          ${isDone ? '<span class="ok">已完成</span>' : ''}
+        </div>
+      </div>
+      <button class="btn ${isDone ? 'soft' : 'primary'} small" data-gram="${g.id}">${isDone ? '再练一次' : '开始'}</button>
+    </div>`;
+  }).join('');
+  applyLang(LANG);
+}
+
 function renderLearn() {
   const done = lessonDoneCount();
   const words = learnedWords().length;
@@ -2044,7 +2352,7 @@ function renderLearn() {
       html += `<div class="node-row">
         <button class="node ${state}" data-lesson="${l.id}" style="--off:${offsets[li % 4]}px" ${state === 'locked' ? 'aria-disabled="true"' : ''}>
           <span class="node-circle">${nodeInner(l, state)}</span>
-          <span class="node-label">${esc(l.title)}</span>
+          <span class="node-label" data-jp>${esc(l.title)}</span>
         </button>
       </div>`;
     });
@@ -2109,6 +2417,7 @@ function showView(view) {
   if (view === 'learn') renderLearn();
   if (view === 'cards') { renderCardsUnitOptions(); renderCards(); }
   if (view === 'review') renderReview();
+  if (view === 'grammar') renderGrammar();
   if (view === 'profile') renderProfile();
   window.scrollTo(0, 0);
 }
@@ -2117,6 +2426,8 @@ function bindApp() {
   document.addEventListener('click', e => {
     const nav = e.target.closest('[data-view]');
     if (nav) showView(nav.dataset.view);
+    const gram = e.target.closest('[data-gram]');
+    if (gram) { startGrammar(gram.dataset.gram); return; }
     const sp = e.target.closest('[data-speak]');
     if (sp) { e.preventDefault(); speak(sp.dataset.speak); }
   });
@@ -2208,6 +2519,7 @@ function startLesson(id) {
     key,
     mode: 'lesson',
     lessonId: id,
+    baseTitle: `第 ${id} 课 · ${lesson.title}`,
     title: `第 ${id} 课 · ${lesson.title}`,
     items, index: 0, correct: 0, wrong: [],
     quizTotal: 0, quizCorrect: 0,
@@ -2226,6 +2538,7 @@ function startQuizRetry(id) {
     key,
     mode: 'quizRetry',
     lessonId: id,
+    baseTitle: `第 ${id} 课 · 随堂测试`,
     title: `第 ${id} 课 · 随堂测试`,
     items, index: 0, correct: 0, wrong: [],
     quizTotal: 0, quizCorrect: 0,
@@ -2301,6 +2614,8 @@ function phaseTag(phase) {
   return map[phase] ? `<span class="phase-tag">${map[phase]}</span>` : '';
 }
 
+const JP_OPTION_TYPES = { 'mc-zh': 1, 'kana': 1, 'fill': 1, 'mc-kanji': 1, 'listen-jp': 1, 'sent-zh': 1, 'mc-gram': 1 };
+
 function renderSession() {
   const s = activeSession;
   if (!s) return;
@@ -2314,7 +2629,7 @@ function renderSession() {
   $('#feedback').hidden = true;
   $('#foot-row').hidden = false;
   const checkBtn = $('#btn-check');
-  const isTeach = item.type === 'teach' || item.type === 'teach-sentence';
+  const isTeach = item.type === 'teach' || item.type === 'teach-sentence' || item.type === 'teach-gram';
   checkBtn.textContent = isTeach ? '继续' : '检查';
   checkBtn.disabled = !(isTeach || hasAnswer(item, s.current));
 
@@ -2331,6 +2646,19 @@ function renderSession() {
         <div class="teach-zh">${esc(w.zh)}</div>
         <button type="button" class="speak-btn" data-speak="${esc(w.jp)}">🔊 听发音</button>
         <p class="teach-note">记住它，等会儿会考到。</p>
+      </div>`;
+    return;
+  }
+
+  if (item.type === 'teach-gram') {
+    const g = item.gram || {};
+    body.innerHTML = `
+      <div class="teach gram-teach">
+        <span class="teach-tag">语法点</span>
+        <div class="teach-jp">${esc(g.title || '')}</div>
+        <div class="teach-kana">${esc(g.pattern || '')}</div>
+        <p class="gram-point">${esc(g.point || '')}</p>
+        <p class="teach-note">看完例句，下面用题目练一遍。</p>
       </div>`;
     return;
   }
@@ -2389,20 +2717,26 @@ function renderSession() {
     headHtml = `<div class="word-show zh">${esc(item.word.zh)}<small>选择对应的日语说法</small></div>`;
   } else if (item.type === 'kana') {
     headHtml = `<div class="word-show" data-jp>${esc(item.word.jp)}<small data-jp>选出正确的读音</small></div>`;
-  } else if (item.type === 'listen') {
+  } else if (item.type === 'mc-kanji') {
+    headHtml = `<div class="word-show" data-jp>${esc(item.head)}</div>`;
+  } else if (item.type === 'listen' || item.type === 'listen-jp') {
     headHtml = `<button type="button" class="listen-btn" data-speak="${esc(item.word.jp)}"><span class="bubble">🔊</span><span>点击播放 · 可再听一次</span></button>`;
+  } else if (item.type === 'sent-jp') {
+    headHtml = `<div class="sentence-jp" data-jp>${esc(item.head)}</div>`;
+  } else if (item.type === 'sent-zh') {
+    headHtml = `<div class="sentence-card"><div class="sentence-zh big">${esc(item.headZh)}</div></div>`;
   }
 
   body.innerHTML = `
     ${phaseTag(item.phase)}
-    <p class="prompt">${esc(item.prompt)}</p>
+    <p class="prompt" ${item.type === 'mc-gram' ? 'data-jp' : ''}>${esc(item.prompt)}</p>
     ${headHtml}
     <div class="options">
       ${item.options.map((o, i) => `
         <button type="button" class="option ${s.current.selected === i ? 'selected' : ''}" data-opt="${i}">
           <span class="option-key">${i + 1}</span>
-          <span class="option-main ${item.type === 'mc-zh' ? 'jp' : ''}" ${item.type === 'mc-zh' || item.type === 'kana' || item.type === 'fill' ? 'data-jp' : ''}>${esc(o.main)}</span>
-          ${o.sub ? `<span class="option-sub">${esc(o.sub)}</span>` : ''}
+          <span class="option-main ${JP_OPTION_TYPES[item.type] ? 'jp' : ''}" ${JP_OPTION_TYPES[item.type] ? 'data-jp' : ''}>${esc(o.main)}</span>
+          ${o.sub ? `<span class="option-sub" data-jp>${esc(o.sub)}</span>` : ''}
         </button>`).join('')}
     </div>`;
 }
@@ -2429,7 +2763,7 @@ function answerText(item) {
 }
 
 function addWrong(s, item) {
-  if (item.type === 'fill' || item.type === 'order') {
+  if (item.sentence && (item.type === 'fill' || item.type === 'order' || item.type === 'sent-jp' || item.type === 'sent-zh')) {
     if (item.sentence) {
       s.wrong.push({
         type: 'sentence', key: 's:' + item.sentence.jp,
@@ -2451,7 +2785,7 @@ function checkAnswer() {
   if (!s) return;
   const item = s.items[s.index];
   if (!item) return;
-  if (item.type === 'teach' || item.type === 'teach-sentence') { nextItem(); return; }
+  if (item.type === 'teach' || item.type === 'teach-sentence' || item.type === 'teach-gram') { nextItem(); return; }
   const cur = s.current || { selected: null, built: [], checked: false };
   if (cur.checked || !hasAnswer(item, cur)) return;
 
@@ -2459,8 +2793,9 @@ function checkAnswer() {
   cur.checked = true;
   cur.ok = ok;
 
+  s.answeredCount = (s.answeredCount || 0) + 1;
   if (ok) s.correct++;
-  if (item.phase === 'quiz') {
+  if (item.phase === 'quiz' && !s.noQuizStats) {
     s.quizTotal = (s.quizTotal || 0) + 1;
     if (ok) s.quizCorrect = (s.quizCorrect || 0) + 1;
   }
@@ -2469,7 +2804,11 @@ function checkAnswer() {
     user.stats.answers = (user.stats.answers || 0) + 1;
     if (ok) user.stats.correct = (user.stats.correct || 0) + 1;
   }
-  if (!ok) addWrong(s, item);
+  if (!ok) {
+    addWrong(s, item);
+    s.wrongItems = s.wrongItems || [];
+    if (!s.wrongItems.some(x => x.key === itemKey(item))) s.wrongItems.push(item);
+  }
 
   // 选项状态
   if (item.type === 'order') {
@@ -2541,23 +2880,86 @@ function resumeSession() {
   renderSession();
 }
 
+function itemKey(item) {
+  if (item.type === 'order') return 'o:' + (item.sentence ? item.sentence.jp : '') + ':' + item.answerTokens.join('');
+  if (item.sentence) return (item.type === 'sent-zh' || item.type === 'sent-jp' ? 's:' : 'f:') + item.sentence.jp;
+  if (item.word) return 'w:' + item.word.key + ':' + item.type;
+  return item.type + ':' + (item.prompt || '');
+}
+
+/* 重练时打乱选项顺序，答案位置跟着动，避免「记住位置」 */
+function reshuffleItem(item) {
+  const copy = Object.assign({}, item);
+  if (copy.options) {
+    const correct = copy.options[copy.answer];
+    const opts = shuffle(copy.options.slice());
+    copy.options = opts;
+    copy.answer = opts.indexOf(correct);
+  }
+  if (copy.bank) {
+    const answerStr = copy.answerTokens.join('');
+    let bank = shuffle(copy.bank.slice());
+    let guard = 0;
+    while (bank.join('') === answerStr && guard++ < 12) bank = shuffle(bank);
+    copy.bank = bank;
+  }
+  return copy;
+}
+
+/* 每节课结尾：把刚做错的题再练一遍，练完才结算 */
+function startRetryRound(s) {
+  const items = (s.wrongItems || []).map(reshuffleItem).map(x => Object.assign({}, x, { phase: 'retry' }));
+  if (!items.length) return false;
+  const base = s.baseTitle || s.title || '';
+  beginSession({
+    key: s.key,
+    mode: 'lessonRetry',
+    lessonId: s.lessonId,
+    baseMode: s.mode,
+    title: `错题再练一遍 · ${base}`,
+    items,
+    index: 0,
+    correct: s.correct || 0,
+    answeredCount: s.answeredCount || 0,
+    wrong: [],
+    wrongItems: [],
+    quizTotal: s.quizTotal || 0,
+    quizCorrect: s.quizCorrect || 0,
+    noQuizStats: true,
+    isRetry: true,
+    startedAt: s.startedAt || Date.now()
+  });
+  toast('刚才错的 ' + items.length + ' 题，再练一遍');
+  return true;
+}
+
 function finishSession() {
   const s = activeSession;
   if (!s) return;
+
+  // 有错题先重练一轮，练完再结算（只对单词课生效）
+  if (!s.isRetry && (s.mode === 'lesson' || s.mode === 'quizRetry')
+      && s.wrongItems && s.wrongItems.length && startRetryRound(s)) {
+    return;
+  }
+
   forgetSession(s);
   activeSession = null;
   $('#overlay-session').hidden = true;
   document.body.style.overflow = '';
 
-  user.stats.sessions = (user.stats.sessions || 0) + 1;
-  touchDay();
-  saveDB();
+  if (!s.isRetry) {
+    user.stats.sessions = (user.stats.sessions || 0) + 1;
+    touchDay();
+    saveDB();
+  }
 
-  if (s.mode === 'lesson' || s.mode === 'quizRetry') finishLesson(s);
+  if (s.mode === 'lesson' || s.mode === 'quizRetry' || s.mode === 'lessonRetry') finishLesson(s);
   else if (s.mode === 'unitTest') finishUnitTest(s);
   else if (s.mode === 'remedial') finishRemedial(s);
   else if (s.mode === 'finalTest') finishFinalTest(s);
   else if (s.mode === 'review') finishReview(s);
+  else if (s.mode === 'grammar') finishGrammar(s);
 }
 
 /* ---------- 结果页 ---------- */
@@ -2644,7 +3046,7 @@ function finishLesson(s) {
   saveDB();
   renderShell();
 
-  const answered = s.items.filter(i => i.type !== 'teach' && i.type !== 'teach-sentence').length;
+  const answered = s.answeredCount || s.items.filter(i => !['teach', 'teach-sentence', 'teach-gram'].includes(i.type)).length;
   const acc = answered ? Math.round(s.correct / answered * 100) : 100;
   showResult({
     icon: first ? '🎉' : '🌿',
@@ -3307,6 +3709,77 @@ let LANG = 'zh';
 /* 中文原文 → 译文（由构建脚本生成） */
 const I18N = {
   en: {
+"A は B です ／ だれ が …": "A は B です ／ who が …",
+"名词 を 动词": "noun を verb",
+"时间 に ／ 地点 に 行く": "time に ／ place に 行く",
+"地点 で 动词 ／ 工具 で 动词": "place で verb ／ tool で verb",
+"名词 です ／ 名词 じゃありません": "noun です ／ noun じゃありません",
+"动词 ます ／ 动词 ません": "verb ます ／ verb ません",
+"动词 ました ／ 动词 ませんでした": "verb ました ／ verb ませんでした",
+"动词 て形 ＋ ください": "verb て-form ＋ ください",
+"い形容词 名词 ／ な形容词 な 名词": "い-adj + noun ／ な-adj + な + noun",
+"いくら ／ いくつ ／ 数词 ＋ 量词": "いくら ／ いくつ ／ number ＋ counter",
+"场景": "Everyday scenes",
+"基础": "Basics",
+"句型复习": "Sentence patterns review",
+"疑问词与量词": "Question words & counters",
+"い形容词 ／ な形容词": "い-adjectives / な-adjectives",
+"で：地点与手段": "で: place and means",
+"に：时间与去处": "に: time and destination",
+"を：动作的对象": "を: object of the action",
+"て形 ＋ ください": "て-form + ください",
+"为你生成的 30 节学习计划": "Your 30-lesson study plan",
+"场景词汇和例句会被编进 30 节课，练习也会围绕它展开。": "Scenes, vocabulary and example sentences are woven into the 30 lessons, and the practice follows them.",
+"开始第 1 课": "Start lesson 1",
+"难度只影响提示和练习形式，30 节课的结构不变。": "Difficulty only changes the hints and exercise types; the 30-lesson structure stays the same.",
+"语法": "Grammar",
+"语法课": "Grammar lessons",
+"助词、时态和句型，单独练一遍。": "Particles, tenses and sentence patterns — practise them one at a time.",
+"语法点": "Grammar point",
+"看完例句，下面用题目练一遍。": "Read the examples, then try the questions.",
+"语法课完成！": "Grammar lesson complete!",
+"又练了一遍": "Practised again",
+"继续学": "Keep learning",
+"回到学习路径": "Back to the path",
+"开始": "Start",
+"再练一次": "Practise again",
+"假名对应的汉字是哪一个？": "Which kanji matches these kana?",
+"这句话是什么意思？": "What does this sentence mean?",
+"这句话的日语怎么说？": "How do you say this in Japanese?",
+"听发音，选出正确的日语写法": "Listen and pick the correct Japanese spelling",
+"选出正确的助词": "Pick the correct particle",
+"「は」把已经知道的话题提到前面；「が」指出“是谁、是什么”的新信息，常用来回答疑问词。": "「は」 puts a known topic up front; 「が」 marks the new information (who or what) and often answers a question word.",
+"「を」放在动词前面，表示动作直接作用的对象，比如“吃什么、读什么”。": "「を」 goes right before the verb and marks what the action is done to — what you eat, what you read.",
+"「に」标记时间点，也标记去的地方、动作的对象。": "「に」 marks a point in time, and also the place you go to or the target of an action.",
+"「で」表示动作发生的地点，也表示使用的工具或交通手段。": "「で」 marks where an action happens, or the tool or transport you use.",
+"名词句：肯定用「です」，否定用「じゃありません」，过去用「でした」。": "Noun sentences: 「です」 to affirm, 「じゃありません」 to deny, 「でした」 for the past.",
+"动词礼貌体：现在和将来的肯定用「ます」，否定用「ません」。": "Polite verbs: 「ます」 for present and future affirmative, 「ません」 for negative.",
+"讲过去：肯定用「ました」，否定用「ませんでした」。": "Past tense: 「ました」 to affirm, 「ませんでした」 to deny.",
+"「て形 + ください」用来请对方做某事，是最常用的请求句型。": "「て-form + ください」 is the standard way to ask someone to do something.",
+"い形容词直接接名词；な形容词要先加「な」再接名词，修饰动词时用「に」。": "い-adjectives attach straight to nouns; な-adjectives add 「な」 before a noun and 「に」 when they modify a verb.",
+"「いくら」问价格，「いくつ」问个数；量词跟着物品变：人用「人」，细长物用「本」，扁平物用「枚」。": "「いくら」 asks the price, 「いくつ」 asks how many; counters change with the object — 人 for people, 本 for long thin things, 枚 for flat things.",
+"我是学生。": "I'm a student.",
+"谁是老师？": "Who is the teacher?",
+"吃面包。": "Eat bread.",
+"读书。": "Read a book.",
+"七点起床。": "Wake up at seven.",
+"去学校。": "Go to school.",
+"在图书馆学习。": "Study at the library.",
+"坐公交去。": "Go by bus.",
+"这是书。": "This is a book.",
+"这不是书。": "This isn't a book.",
+"每天学日语。": "Study Japanese every day.",
+"今天不学习。": "I'm not studying today.",
+"昨天看了电影。": "Watched a movie yesterday.",
+"昨天没来。": "Didn't come yesterday.",
+"请稍等。": "Just a moment, please.",
+"请在这里写名字。": "Write your name here, please.",
+"这本书很有趣。": "This book is interesting.",
+"是安静的房间。": "It's a quiet room.",
+"这个多少钱？": "How much is this?",
+"请给我三个苹果。": "Three apples, please.",
+"“这不是书”应该怎么说？": "How do you say \"this isn't a book\"?",
+"“昨天没来”应该说：": "\"Didn't come yesterday\" should be:",
 "先完成前一节课，解锁这一课": "Finish the previous lesson to unlock this one",
 "先完成大测试": "Finish the final test first",
 "先完成本单元的 5 节课": "Finish all 5 lessons in this unit first",
@@ -3878,6 +4351,77 @@ const I18N = {
     "学习者": "learner"
   },
   fr: {
+"A は B です ／ だれ が …": "A は B です ／ qui が …",
+"名词 を 动词": "nom を verbe",
+"时间 に ／ 地点 に 行く": "temps に ／ lieu に 行く",
+"地点 で 动词 ／ 工具 で 动词": "lieu で verbe ／ outil で verbe",
+"名词 です ／ 名词 じゃありません": "nom です ／ nom じゃありません",
+"动词 ます ／ 动词 ません": "verbe ます ／ verbe ません",
+"动词 ました ／ 动词 ませんでした": "verbe ました ／ verbe ませんでした",
+"动词 て形 ＋ ください": "verbe forme て ＋ ください",
+"い形容词 名词 ／ な形容词 な 名词": "adj. en い + nom ／ adj. en な + な + nom",
+"いくら ／ いくつ ／ 数词 ＋ 量词": "いくら ／ いくつ ／ nombre ＋ classificateur",
+"场景": "Situations du quotidien",
+"基础": "Bases",
+"句型复习": "Révision des structures",
+"疑问词与量词": "Mots interrogatifs et classificateurs",
+"い形容词 ／ な形容词": "Adjectifs en い / en な",
+"で：地点与手段": "で : lieu et moyen",
+"に：时间与去处": "に : temps et destination",
+"を：动作的对象": "を : objet de l'action",
+"て形 ＋ ください": "Forme て + ください",
+"为你生成的 30 节学习计划": "Ton programme de 30 leçons",
+"场景词汇和例句会被编进 30 节课，练习也会围绕它展开。": "Les situations, le vocabulaire et les exemples sont répartis dans les 30 leçons, et les exercices s'appuient dessus.",
+"开始第 1 课": "Commencer la leçon 1",
+"难度只影响提示和练习形式，30 节课的结构不变。": "La difficulté ne change que les indices et le type d'exercices ; la structure des 30 leçons reste la même.",
+"语法": "Grammaire",
+"语法课": "Leçons de grammaire",
+"助词、时态和句型，单独练一遍。": "Particules, temps et structures : à travailler un point à la fois.",
+"语法点": "Point de grammaire",
+"看完例句，下面用题目练一遍。": "Lis les exemples, puis essaie les questions.",
+"语法课完成！": "Leçon de grammaire terminée !",
+"又练了一遍": "Encore travaillé",
+"继续学": "Continuer",
+"回到学习路径": "Retour au parcours",
+"开始": "Commencer",
+"再练一次": "Refaire",
+"假名对应的汉字是哪一个？": "Quel kanji correspond à ces kana ?",
+"这句话是什么意思？": "Que veut dire cette phrase ?",
+"这句话的日语怎么说？": "Comment dit-on cela en japonais ?",
+"听发音，选出正确的日语写法": "Écoute et choisis la bonne écriture japonaise",
+"选出正确的助词": "Choisis la bonne particule",
+"「は」把已经知道的话题提到前面；「が」指出“是谁、是什么”的新信息，常用来回答疑问词。": "« は » place un thème déjà connu ; « が » introduit l'information nouvelle (qui, quoi) et répond souvent à un mot interrogatif.",
+"「を」放在动词前面，表示动作直接作用的对象，比如“吃什么、读什么”。": "« を » se place juste devant le verbe et marque l'objet de l'action : ce qu'on mange, ce qu'on lit.",
+"「に」标记时间点，也标记去的地方、动作的对象。": "« に » marque un moment précis, ainsi que le lieu où l'on va ou le destinataire de l'action.",
+"「で」表示动作发生的地点，也表示使用的工具或交通手段。": "« で » marque le lieu où se déroule l'action, ou l'outil ou le transport utilisé.",
+"名词句：肯定用「です」，否定用「じゃありません」，过去用「でした」。": "Phrases nominales : « です » à l'affirmatif, « じゃありません » au négatif, « でした » au passé.",
+"动词礼貌体：现在和将来的肯定用「ます」，否定用「ません」。": "Verbes polis : « ます » au présent et futur affirmatif, « ません » au négatif.",
+"讲过去：肯定用「ました」，否定用「ませんでした」。": "Passé : « ました » à l'affirmatif, « ませんでした » au négatif.",
+"「て形 + ください」用来请对方做某事，是最常用的请求句型。": "« forme て + ください » est la façon habituelle de demander quelque chose à quelqu'un.",
+"い形容词直接接名词；な形容词要先加「な」再接名词，修饰动词时用「に」。": "Les adjectifs en い se placent directement devant le nom ; les adjectifs en な prennent « な » devant un nom et « に » devant un verbe.",
+"「いくら」问价格，「いくつ」问个数；量词跟着物品变：人用「人」，细长物用「本」，扁平物用「枚」。": "« いくら » demande le prix, « いくつ » la quantité ; le classificateur change selon l'objet — 人 pour les personnes, 本 pour les objets longs, 枚 pour les objets plats.",
+"我是学生。": "Je suis étudiant.",
+"谁是老师？": "Qui est le professeur ?",
+"吃面包。": "Manger du pain.",
+"读书。": "Lire un livre.",
+"七点起床。": "Se lever à sept heures.",
+"去学校。": "Aller à l'école.",
+"在图书馆学习。": "Étudier à la bibliothèque.",
+"坐公交去。": "Y aller en bus.",
+"这是书。": "C'est un livre.",
+"这不是书。": "Ce n'est pas un livre.",
+"每天学日语。": "Étudier le japonais tous les jours.",
+"今天不学习。": "Je n'étudie pas aujourd'hui.",
+"昨天看了电影。": "J'ai vu un film hier.",
+"昨天没来。": "Je ne suis pas venu hier.",
+"请稍等。": "Un instant, s'il vous plaît.",
+"请在这里写名字。": "Écrivez votre nom ici, s'il vous plaît.",
+"这本书很有趣。": "Ce livre est intéressant.",
+"是安静的房间。": "C'est une chambre calme.",
+"这个多少钱？": "Combien ça coûte ?",
+"请给我三个苹果。": "Trois pommes, s'il vous plaît.",
+"“这不是书”应该怎么说？": "Comment dit-on « ce n'est pas un livre » ?",
+"“昨天没来”应该说：": "« Je ne suis pas venu hier » se dit :",
 "先完成前一节课，解锁这一课": "Termine d'abord la leçon précédente pour débloquer celle-ci",
 "先完成大测试": "Termine d'abord le test final",
 "先完成本单元的 5 节课": "Termine d'abord les 5 leçons de cette unité",
@@ -4449,6 +4993,77 @@ const I18N = {
     "学习者": "apprenant"
   },
   ko: {
+"A は B です ／ だれ が …": "A は B です ／ 누가 が …",
+"名词 を 动词": "명사 を 동사",
+"时间 に ／ 地点 に 行く": "시간 に ／ 장소 に 行く",
+"地点 で 动词 ／ 工具 で 动词": "장소 で 동사 ／ 도구 で 동사",
+"名词 です ／ 名词 じゃありません": "명사 です ／ 명사 じゃありません",
+"动词 ます ／ 动词 ません": "동사 ます ／ 동사 ません",
+"动词 ました ／ 动词 ませんでした": "동사 ました ／ 동사 ませんでした",
+"动词 て形 ＋ ください": "동사 て형 ＋ ください",
+"い形容词 名词 ／ な形容词 な 名词": "い형용사 + 명사 ／ な형용사 + な + 명사",
+"いくら ／ いくつ ／ 数词 ＋ 量词": "いくら ／ いくつ ／ 수사 ＋ 조수사",
+"场景": "일상 장면",
+"基础": "기초",
+"句型复习": "문형 복습",
+"疑问词与量词": "의문사와 조수사",
+"い形容词 ／ な形容词": "い형용사 / な형용사",
+"で：地点与手段": "で: 장소와 수단",
+"に：时间与去处": "に: 시간과 목적지",
+"を：动作的对象": "を: 동작의 대상",
+"て形 ＋ ください": "て형 + ください",
+"为你生成的 30 节学习计划": "당신을 위한 30과 학습 계획",
+"场景词汇和例句会被编进 30 节课，练习也会围绕它展开。": "장면 어휘와 예문이 30개 수업에 담기고, 연습도 그것을 중심으로 진행됩니다.",
+"开始第 1 课": "1과 시작",
+"难度只影响提示和练习形式，30 节课的结构不变。": "난이도는 힌트와 연습 형식에만 영향을 주고, 30개 수업 구조는 그대로입니다.",
+"语法": "문법",
+"语法课": "문법 수업",
+"助词、时态和句型，单独练一遍。": "조사, 시제, 문형을 하나씩 따로 연습합니다.",
+"语法点": "문법 포인트",
+"看完例句，下面用题目练一遍。": "예문을 본 뒤 문제로 연습하세요.",
+"语法课完成！": "문법 수업 완료!",
+"又练了一遍": "한 번 더 연습",
+"继续学": "계속 배우기",
+"回到学习路径": "학습 경로로",
+"开始": "시작",
+"再练一次": "다시 연습",
+"假名对应的汉字是哪一个？": "가나에 해당하는 한자는?",
+"这句话是什么意思？": "이 문장은 무슨 뜻인가요?",
+"这句话的日语怎么说？": "이 문장은 일본어로 어떻게 말하나요?",
+"听发音，选出正确的日语写法": "발음을 듣고 올바른 일본어 표기를 고르세요",
+"选出正确的助词": "올바른 조사를 고르세요",
+"「は」把已经知道的话题提到前面；「が」指出“是谁、是什么”的新信息，常用来回答疑问词。": "「は」는 이미 알려진 화제를 앞세우고, 「が」는 ‘누가·무엇이’라는 새 정보를 표시하며 의문사에 대한 답에 자주 씁니다.",
+"「を」放在动词前面，表示动作直接作用的对象，比如“吃什么、读什么”。": "「を」는 동사 앞에 붙어 동작이 직접 미치는 대상, 즉 ‘무엇을 먹는지, 무엇을 읽는지’를 나타냅니다.",
+"「に」标记时间点，也标记去的地方、动作的对象。": "「に」는 시간 지점을 표시하고, 가는 장소나 동작의 대상도 표시합니다.",
+"「で」表示动作发生的地点，也表示使用的工具或交通手段。": "「で」는 동작이 일어나는 장소, 또는 사용하는 도구나 교통수단을 나타냅니다.",
+"名词句：肯定用「です」，否定用「じゃありません」，过去用「でした」。": "명사문: 긍정은 「です」, 부정은 「じゃありません」, 과거는 「でした」.",
+"动词礼貌体：现在和将来的肯定用「ます」，否定用「ません」。": "정중한 동사: 현재와 미래의 긍정은 「ます」, 부정은 「ません」.",
+"讲过去：肯定用「ました」，否定用「ませんでした」。": "과거: 긍정은 「ました」, 부정은 「ませんでした」.",
+"「て形 + ください」用来请对方做某事，是最常用的请求句型。": "「て형 + ください」는 상대에게 무엇을 해 달라고 부탁하는 가장 기본적인 문형입니다.",
+"い形容词直接接名词；な形容词要先加「な」再接名词，修饰动词时用「に」。": "い형용사는 명사 앞에 바로 붙고, な형용사는 명사 앞에서 「な」를, 동사를 꾸밀 때는 「に」를 붙입니다.",
+"「いくら」问价格，「いくつ」问个数；量词跟着物品变：人用「人」，细长物用「本」，扁平物用「枚」。": "「いくら」는 가격, 「いくつ」는 개수를 묻습니다. 조수사는 물건에 따라 달라집니다 — 사람은 人, 길쭉한 것은 本, 납작한 것은 枚.",
+"我是学生。": "저는 학생입니다.",
+"谁是老师？": "누가 선생님입니까?",
+"吃面包。": "빵을 먹습니다.",
+"读书。": "책을 읽습니다.",
+"七点起床。": "7시에 일어납니다.",
+"去学校。": "학교에 갑니다.",
+"在图书馆学习。": "도서관에서 공부합니다.",
+"坐公交去。": "버스로 갑니다.",
+"这是书。": "이것은 책입니다.",
+"这不是书。": "이것은 책이 아닙니다.",
+"每天学日语。": "매일 일본어를 공부합니다.",
+"今天不学习。": "오늘은 공부하지 않습니다.",
+"昨天看了电影。": "어제 영화를 봤습니다.",
+"昨天没来。": "어제는 오지 않았습니다.",
+"请稍等。": "잠깐 기다려 주세요.",
+"请在这里写名字。": "여기에 이름을 써 주세요.",
+"这本书很有趣。": "이 책은 재미있습니다.",
+"是安静的房间。": "조용한 방입니다.",
+"这个多少钱？": "이것은 얼마입니까?",
+"请给我三个苹果。": "사과 세 개 주세요.",
+"“这不是书”应该怎么说？": "「이것은 책이 아닙니다」는 어떻게 말할까요?",
+"“昨天没来”应该说：": "「어제는 오지 않았습니다」는:",
 "先完成前一节课，解锁这一课": "먼저 앞 수업을 끝내야 이 수업이 열립니다",
 "先完成大测试": "먼저 종합 시험을 끝내세요",
 "先完成本单元的 5 节课": "먼저 이 단원의 5개 수업을 끝내세요",
@@ -5020,6 +5635,77 @@ const I18N = {
     "学习者": "학습자"
   },
   es: {
+"A は B です ／ だれ が …": "A は B です ／ quién が …",
+"名词 を 动词": "sustantivo を verbo",
+"时间 に ／ 地点 に 行く": "tiempo に ／ lugar に 行く",
+"地点 で 动词 ／ 工具 で 动词": "lugar で verbo ／ herramienta で verbo",
+"名词 です ／ 名词 じゃありません": "sustantivo です ／ sustantivo じゃありません",
+"动词 ます ／ 动词 ません": "verbo ます ／ verbo ません",
+"动词 ました ／ 动词 ませんでした": "verbo ました ／ verbo ませんでした",
+"动词 て形 ＋ ください": "verbo forma て ＋ ください",
+"い形容词 名词 ／ な形容词 な 名词": "adj. en い + sustantivo ／ adj. en な + な + sustantivo",
+"いくら ／ いくつ ／ 数词 ＋ 量词": "いくら ／ いくつ ／ número ＋ clasificador",
+"场景": "Situaciones cotidianas",
+"基础": "Fundamentos",
+"句型复习": "Repaso de estructuras",
+"疑问词与量词": "Interrogativos y clasificadores",
+"い形容词 ／ な形容词": "Adjetivos en い / en な",
+"で：地点与手段": "で: lugar y medio",
+"に：时间与去处": "に: tiempo y destino",
+"を：动作的对象": "を: objeto de la acción",
+"て形 ＋ ください": "Forma て + ください",
+"为你生成的 30 节学习计划": "Tu plan de 30 lecciones",
+"场景词汇和例句会被编进 30 节课，练习也会围绕它展开。": "Las situaciones, el vocabulario y los ejemplos se reparten en las 30 lecciones, y la práctica gira en torno a ellos.",
+"开始第 1 课": "Empezar la lección 1",
+"难度只影响提示和练习形式，30 节课的结构不变。": "La dificultad solo cambia las pistas y el tipo de ejercicios; la estructura de 30 lecciones no cambia.",
+"语法": "Gramática",
+"语法课": "Lecciones de gramática",
+"助词、时态和句型，单独练一遍。": "Partículas, tiempos y estructuras: practícalos de uno en uno.",
+"语法点": "Punto de gramática",
+"看完例句，下面用题目练一遍。": "Lee los ejemplos y luego prueba las preguntas.",
+"语法课完成！": "¡Lección de gramática completada!",
+"又练了一遍": "Practicado otra vez",
+"继续学": "Seguir aprendiendo",
+"回到学习路径": "Volver al itinerario",
+"开始": "Empezar",
+"再练一次": "Practicar otra vez",
+"假名对应的汉字是哪一个？": "¿Qué kanji corresponde a estas kana?",
+"这句话是什么意思？": "¿Qué significa esta frase?",
+"这句话的日语怎么说？": "¿Cómo se dice esto en japonés?",
+"听发音，选出正确的日语写法": "Escucha y elige la escritura japonesa correcta",
+"选出正确的助词": "Elige la partícula correcta",
+"「は」把已经知道的话题提到前面；「が」指出“是谁、是什么”的新信息，常用来回答疑问词。": "«は» presenta un tema ya conocido; «が» marca la información nueva (quién o qué) y suele responder a una palabra interrogativa.",
+"「を」放在动词前面，表示动作直接作用的对象，比如“吃什么、读什么”。": "«を» va justo antes del verbo y marca el objeto de la acción: qué comes, qué lees.",
+"「に」标记时间点，也标记去的地方、动作的对象。": "«に» marca un momento concreto y también el lugar al que se va o el destinatario de la acción.",
+"「で」表示动作发生的地点，也表示使用的工具或交通手段。": "«で» marca el lugar donde ocurre la acción, o la herramienta o el transporte que se usa.",
+"名词句：肯定用「です」，否定用「じゃありません」，过去用「でした」。": "Frases nominales: «です» para afirmar, «じゃありません» para negar, «でした» para el pasado.",
+"动词礼貌体：现在和将来的肯定用「ます」，否定用「ません」。": "Verbos corteses: «ます» para presente y futuro afirmativo, «ません» para negativo.",
+"讲过去：肯定用「ました」，否定用「ませんでした」。": "Pasado: «ました» para afirmar, «ませんでした» para negar.",
+"「て形 + ください」用来请对方做某事，是最常用的请求句型。": "«forma て + ください» es la manera habitual de pedir a alguien que haga algo.",
+"い形容词直接接名词；な形容词要先加「な」再接名词，修饰动词时用「に」。": "Los adjetivos en い van directamente antes del sustantivo; los adjetivos en な añaden «な» antes del nombre y «に» al modificar un verbo.",
+"「いくら」问价格，「いくつ」问个数；量词跟着物品变：人用「人」，细长物用「本」，扁平物用「枚」。": "«いくら» pregunta el precio, «いくつ» la cantidad; el clasificador cambia según el objeto: 人 para personas, 本 para objetos alargados, 枚 para objetos planos.",
+"我是学生。": "Soy estudiante.",
+"谁是老师？": "¿Quién es el profesor?",
+"吃面包。": "Comer pan.",
+"读书。": "Leer un libro.",
+"七点起床。": "Levantarse a las siete.",
+"去学校。": "Ir a la escuela.",
+"在图书馆学习。": "Estudiar en la biblioteca.",
+"坐公交去。": "Ir en autobús.",
+"这是书。": "Esto es un libro.",
+"这不是书。": "Esto no es un libro.",
+"每天学日语。": "Estudiar japonés todos los días.",
+"今天不学习。": "Hoy no estudio.",
+"昨天看了电影。": "Ayer vi una película.",
+"昨天没来。": "Ayer no vine.",
+"请稍等。": "Un momento, por favor.",
+"请在这里写名字。": "Escribe tu nombre aquí, por favor.",
+"这本书很有趣。": "Este libro es interesante.",
+"是安静的房间。": "Es una habitación tranquila.",
+"这个多少钱？": "¿Cuánto cuesta esto?",
+"请给我三个苹果。": "Tres manzanas, por favor.",
+"“这不是书”应该怎么说？": "¿Cómo se dice «esto no es un libro»?",
+"“昨天没来”应该说：": "«Ayer no vine» se dice:",
 "先完成前一节课，解锁这一课": "Termina la lección anterior para desbloquear esta",
 "先完成大测试": "Termina primero el examen final",
 "先完成本单元的 5 节课": "Termina primero las 5 lecciones de esta unidad",
@@ -5603,6 +6289,25 @@ Object.keys(I18N_PATTERNS_RAW).forEach(function (k) {
   ["en","fr","ko","es"].forEach(function (k) { I18N_PATTERNS[k].push([new RegExp("^正确答案：(.+)$"), "$1"]); });
   var SAVE_ERR = {"en": "Cloud save failed: $1", "fr": "Échec de la sauvegarde : $1", "ko": "클라우드 저장 실패: $1", "es": "Error al guardar en la nube: $1"};
   ["en","fr","ko","es"].forEach(function (k) { I18N_PATTERNS[k].push([new RegExp("^云端保存失败：(.+)$"), SAVE_ERR[k]]); });
+  var GRAM_PAT = {
+    en: ["Grammar · $1", "Grammar $1 · $2", "$1/$2 grammar points", "$1 / $2 done", "$1 examples", "$1 multiple-choice questions", "Retry what you missed · $1", "The $1 you missed — once more"],
+    fr: ["Grammaire · $1", "Grammaire $1 · $2", "$1/$2 points de grammaire", "$1 / $2 terminés", "$1 exemples", "$1 questions à choix", "Refaire les erreurs · $1", "Les $1 ratés — encore une fois"],
+    ko: ["문법 · $1", "문법 $1 · $2", "$1/$2 문법 포인트", "$1 / $2 완료", "$1개 예문", "$1문제 선택", "틀린 문제 다시 풀기 · $1", "방금 틀린 $1문제, 한 번 더"],
+    es: ["Gramática · $1", "Gramática $1 · $2", "$1/$2 puntos de gramática", "$1 / $2 hechos", "$1 ejemplos", "$1 preguntas de opción", "Repetir los fallos · $1", "Los $1 que fallaste, otra vez"]
+  };
+  ["en","fr","ko","es"].forEach(function (k) {
+    var g = GRAM_PAT[k];
+    I18N_PATTERNS[k].push([new RegExp("^语法 · (.+)$"), g[0]]);
+    I18N_PATTERNS[k].push([new RegExp("^语法 (\\d+) · (.+)$"), g[1]]);
+    I18N_PATTERNS[k].push([new RegExp("^(\\d+)/(\\d+) 个语法点$"), g[2]]);
+    I18N_PATTERNS[k].push([new RegExp("^(\\d+)\\s*/\\s*(\\d+) 已完成$"), g[3]]);
+    I18N_PATTERNS[k].push([new RegExp("^(\\d+) 个例句$"), g[4]]);
+    I18N_PATTERNS[k].push([new RegExp("^(\\d+) 道选择题$"), g[5]]);
+    I18N_PATTERNS[k].push([new RegExp("^错题再练一遍 · (.+)$"), g[6]]);
+    I18N_PATTERNS[k].push([new RegExp("^刚才错的 (\\d+) 题，再练一遍$"), g[7]]);
+    var DONE_SUF = { en: " / $1 done", fr: " / $1 terminés", ko: " / $1 완료", es: " / $1 hechos" };
+    I18N_PATTERNS[k].push([new RegExp("^\\s*/\\s*(\\d+) 已完成$"), DONE_SUF[k]]);
+  });
   var MORE_PATTERNS = {"en": ["Continue: $1", "Continue: last session"], "fr": ["Reprendre : $1", "Reprendre : la dernière session"], "ko": ["이어서: $1", "이어서: 지난 학습"], "es": ["Continuar: $1", "Continuar: la última sesión"]};
   ["en","fr","ko","es"].forEach(function (k) {
     I18N_PATTERNS[k].push([new RegExp("^继续：(.+)$"), MORE_PATTERNS[k][0]]);
@@ -5764,4 +6469,5 @@ function langOptionsHTML() {
   return Object.keys(LANGS).map(k =>
     `<option value="${k}" ${LANG === k ? 'selected' : ''}>${LANGS[k].label}</option>`).join('');
 }
+//（注：内容由AI生成）
 
